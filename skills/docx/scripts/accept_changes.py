@@ -11,6 +11,8 @@ from pathlib import Path
 
 from office.soffice import get_soffice_env
 
+import utils.transport
+import utils.session
 logger = logging.getLogger(__name__)
 
 LIBREOFFICE_PROFILE = "/tmp/libreoffice_docx_profile"
