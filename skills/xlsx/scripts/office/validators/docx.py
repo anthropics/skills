@@ -457,6 +457,44 @@ class DOCXSchemaValidator(BaseSchemaValidator):
     def repair(self) -> int:
         repairs = super().repair()
         repairs += self.repair_durableId()
+        repairs += self.repair_zoom_percent()
+        return repairs
+
+    def repair_zoom_percent(self) -> int:
+        # python-docx's default template writes <w:zoom w:val="bestFit"/> with
+        # no w:percent, but CT_Zoom requires percent, so validate.py fails
+        # every file python-docx creates and --auto-repair could not fix it.
+        # Word treats a missing percent as 100, so that is what we write.
+        repairs = 0
+
+        for xml_file in self.xml_files:
+            if xml_file.name != "settings.xml" or "word" not in str(xml_file):
+                continue
+
+            try:
+                content = xml_file.read_text(encoding="utf-8")
+                dom = defusedxml.minidom.parseString(content)
+                modified = False
+
+                for elem in dom.getElementsByTagName("w:zoom"):
+                    if elem.getAttribute("w:percent"):
+                        continue
+                    val = elem.getAttribute("w:val")
+                    elem.setAttribute("w:percent", "100")
+                    modified = True
+                    repairs += 1
+                    shown = f' w:val="{val}"' if val else ""
+                    print(
+                        f"  Repaired: {xml_file.name}: <w:zoom{shown}/> had no "
+                        'w:percent; added w:percent="100" (Word\'s default)'
+                    )
+
+                if modified:
+                    xml_file.write_bytes(dom.toxml(encoding="UTF-8"))
+
+            except Exception:
+                pass
+
         return repairs
 
     def repair_durableId(self) -> int:
