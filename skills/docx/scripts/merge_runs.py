@@ -50,10 +50,8 @@ def merge_runs(input_dir: str) -> tuple[int, str]:
 
         _remove_elements(root, "proofErr")
 
-     
-runs = _find_runs(root, run_names)
-_strip_rsid_attrs(root)
-
+        runs = _find_runs(root, run_names)
+        _strip_rsid_attrs(root)
 
         merge_count = 0
         for container in {run.parentNode for run in runs}:
