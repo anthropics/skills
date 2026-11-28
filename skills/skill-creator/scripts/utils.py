@@ -6,7 +6,10 @@ from pathlib import Path
 
 def parse_skill_md(skill_path: Path) -> tuple[str, str, str]:
     """Parse a SKILL.md file, returning (name, description, full_content)."""
-    content = (skill_path / "SKILL.md").read_text()
+    # utf-8-sig strips a UTF-8 BOM (added by default by Windows editors and
+    # PowerShell) and is identical to utf-8 when no BOM is present; being
+    # explicit also avoids the locale-dependent default codec on Windows
+    content = (skill_path / "SKILL.md").read_text(encoding="utf-8-sig")
     lines = content.split("\n")
 
     if lines[0].strip() != "---":
