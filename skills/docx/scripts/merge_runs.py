@@ -142,7 +142,8 @@ def _strip_rsid_attrs(root):
 
         if node.nodeType == node.ELEMENT_NODE:
             for attr in list(node.attributes.values()):
-                if "rsid" in attr.name.lower():
+                local_name = attr.localName or attr.name.rsplit(":", 1)[-1]
+                if attr.namespaceURI == WORDML_NS and local_name.lower().startswith("rsid"):
                     node.removeAttribute(attr.name)
                     removed += 1
 
