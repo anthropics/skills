@@ -11,6 +11,7 @@ The first argument can be either:
 Auto-repair fixes:
 - paraId/durableId values that exceed OOXML limits
 - Missing xml:space="preserve" on w:t elements with whitespace
+- Missing w:percent on w:zoom in word/settings.xml (python-docx default)
 """
 
 import argparse
@@ -84,7 +85,7 @@ def main():
     parser.add_argument(
         "--auto-repair",
         action="store_true",
-        help="Automatically repair common issues (hex IDs, whitespace preservation). "
+        help="Automatically repair common issues (hex IDs, whitespace preservation, missing w:zoom percent). "
         "Modifies the input in place: repairs to a packed file are written back to it.",
     )
     parser.add_argument(
