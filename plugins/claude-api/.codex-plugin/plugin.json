@@ -1,0 +1,36 @@
+{
+  "name": "claude-api",
+  "version": "1.0.0",
+  "description": "Claude API and SDK documentation skill for building LLM-powered applications",
+  "author": {
+    "name": "Anthropic",
+    "url": "https://www.anthropic.com"
+  },
+  "homepage": "https://github.com/anthropics/skills",
+  "repository": "https://github.com/anthropics/skills",
+  "license": "Apache-2.0",
+  "keywords": [
+    "claude",
+    "api",
+    "sdk",
+    "anthropic",
+    "llm",
+    "agent-skills"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Claude API",
+    "shortDescription": "Claude API and Anthropic SDK reference for app builders",
+    "longDescription": "Skill for the Claude API and Anthropic SDKs: model IDs, pricing, parameters, streaming, tool use, MCP, agents, prompt caching, token counting, and migration guidance. Use when building or debugging LLM-powered applications with Claude.",
+    "category": "Coding",
+    "developerName": "Anthropic",
+    "websiteURL": "https://github.com/anthropics/skills",
+    "supportURL": "https://github.com/anthropics/skills/issues",
+    "logo": "./.codex-plugin/logo.png",
+    "defaultPrompt": [
+      "Which Claude model should I use for this agent?",
+      "Add streaming and tool use to this Anthropic SDK call.",
+      "Migrate this app from the old Claude model ID."
+    ]
+  }
+}

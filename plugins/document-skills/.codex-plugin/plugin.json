@@ -1,0 +1,37 @@
+{
+  "name": "document-skills",
+  "version": "1.0.0",
+  "description": "Collection of document processing suite including Excel, Word, PowerPoint, and PDF capabilities",
+  "author": {
+    "name": "Anthropic",
+    "url": "https://www.anthropic.com"
+  },
+  "homepage": "https://github.com/anthropics/skills",
+  "repository": "https://github.com/anthropics/skills",
+  "license": "Apache-2.0",
+  "keywords": [
+    "docx",
+    "xlsx",
+    "pptx",
+    "pdf",
+    "documents",
+    "office",
+    "agent-skills"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Document Skills",
+    "shortDescription": "Create and edit Word, Excel, PowerPoint, and PDF files",
+    "longDescription": "Anthropic open-source document skills that create and edit Word (.docx), Excel (.xlsx), PowerPoint (.pptx), and PDF files. These are the same document-creation skills that power Claude's file capabilities, shared as a reference for complex production skills.",
+    "category": "Coding",
+    "developerName": "Anthropic",
+    "websiteURL": "https://github.com/anthropics/skills",
+    "supportURL": "https://github.com/anthropics/skills/issues",
+    "logo": "./.codex-plugin/logo.png",
+    "defaultPrompt": [
+      "Create a Word report from these notes.",
+      "Build an Excel workbook with a summary sheet.",
+      "Turn this outline into a PowerPoint deck."
+    ]
+  }
+}

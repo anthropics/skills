@@ -1,0 +1,35 @@
+{
+  "name": "academy-guide",
+  "version": "1.0.0",
+  "description": "Recommends relevant Claude Academy courses, tutorials, and use cases when users ask how to use Claude",
+  "author": {
+    "name": "Anthropic",
+    "url": "https://www.anthropic.com"
+  },
+  "homepage": "https://github.com/anthropics/skills",
+  "repository": "https://github.com/anthropics/skills",
+  "license": "Apache-2.0",
+  "keywords": [
+    "claude",
+    "academy",
+    "learning",
+    "tutorials",
+    "agent-skills"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Academy Guide",
+    "shortDescription": "Recommend Claude Academy courses and tutorials",
+    "longDescription": "Recommends Claude Academy courses, tutorials, and use cases when someone asks how to use Claude or a Claude product. Matches the question to relevant learning material instead of inventing a curriculum.",
+    "category": "Coding",
+    "developerName": "Anthropic",
+    "websiteURL": "https://github.com/anthropics/skills",
+    "supportURL": "https://github.com/anthropics/skills/issues",
+    "logo": "./.codex-plugin/logo.png",
+    "defaultPrompt": [
+      "How do I get started with Claude Code?",
+      "Where can I learn Claude prompt engineering?",
+      "Recommend Academy material for building agents."
+    ]
+  }
+}

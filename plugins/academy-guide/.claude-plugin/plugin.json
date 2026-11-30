@@ -1,0 +1,18 @@
+{
+  "name": "academy-guide",
+  "version": "1.0.0",
+  "description": "Recommends relevant Claude Academy courses, tutorials, and use cases when users ask how to use Claude",
+  "author": {
+    "name": "Anthropic"
+  },
+  "homepage": "https://github.com/anthropics/skills",
+  "repository": "https://github.com/anthropics/skills",
+  "license": "Apache-2.0",
+  "keywords": [
+    "claude",
+    "academy",
+    "learning",
+    "tutorials"
+  ],
+  "icon": "./.claude-plugin/icon.png"
+}

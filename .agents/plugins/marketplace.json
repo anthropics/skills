@@ -1,0 +1,68 @@
+{
+  "name": "anthropic-agent-skills",
+  "interface": {
+    "displayName": "Anthropic Agent Skills"
+  },
+  "plugins": [
+    {
+      "name": "document-skills",
+      "source": {
+        "source": "local",
+        "path": "./plugins/document-skills"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Coding"
+    },
+    {
+      "name": "example-skills",
+      "source": {
+        "source": "local",
+        "path": "./plugins/example-skills"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Coding"
+    },
+    {
+      "name": "claude-api",
+      "source": {
+        "source": "local",
+        "path": "./plugins/claude-api"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Coding"
+    },
+    {
+      "name": "academy-guide",
+      "source": {
+        "source": "local",
+        "path": "./plugins/academy-guide"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Coding"
+    },
+    {
+      "name": "discernment-nudge",
+      "source": {
+        "source": "local",
+        "path": "./plugins/discernment-nudge"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Coding"
+    }
+  ]
+}
