@@ -16,7 +16,7 @@ Columns: **1P** = first-party Claude API, **P-AWS** = Claude Platform on AWS (An
 | Adaptive thinking / effort | Yes | Yes | Yes | Yes | Yes | |
 | Extended thinking | Yes | Yes | Yes | Yes | Yes | |
 | Prompt caching (5m, 1h) | Yes | Yes | Yes | Yes | Yes | |
-| Automatic prompt caching | Yes | Yes | Yes | Yes | Yes | On Bedrock's `bedrock-runtime` endpoint, older models may reject top-level `cache_control` with a 400: Claude Opus 4.5 and Claude Sonnet 4.5 did on 2026-11-11. If you get that 400, use explicit breakpoints |
+| Automatic prompt caching | Yes | Yes | Yes | Yes | Yes | On Bedrock's `bedrock-runtime` endpoint, top-level `cache_control` returns a 400: use explicit breakpoints there |
 | Token counting | Yes | Yes | Yes | Yes | Yes | |
 | Citations | Yes | Yes | Yes | Yes | Yes | |
 | Search results content blocks | Yes | Yes | Yes | Yes | Yes | |
