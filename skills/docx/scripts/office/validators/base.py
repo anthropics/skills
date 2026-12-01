@@ -545,7 +545,7 @@ class BaseSchemaValidator:
             ):
                 part_name = override.get("PartName")
                 if part_name is not None:
-                    declared_parts.add(part_name.lstrip("/"))
+                    declared_parts.add(part_name.lstrip("/").lower())
 
             for default in root.findall(
                 f".//{{{self.CONTENT_TYPES_NAMESPACE}}}Default"
@@ -553,17 +553,6 @@ class BaseSchemaValidator:
                 extension = default.get("Extension")
                 if extension is not None:
                     declared_extensions.add(extension.lower())
-
-            declarable_roots = {
-                "sld",
-                "sldLayout",
-                "sldMaster",
-                "presentation",  
-                "document",  
-                "workbook",
-                "worksheet",  
-                "theme",  
-            }
 
             media_extensions = {
                 "png": "image/png",
@@ -576,47 +565,27 @@ class BaseSchemaValidator:
                 "emf": "image/x-emf",
             }
 
-            all_files = list(self.unpacked_dir.rglob("*"))
-            all_files = [f for f in all_files if f.is_file()]
-
-            for xml_file in self.xml_files:
-                path_str = str(xml_file.relative_to(self.unpacked_dir)).replace(
-                    "\\", "/"
-                )
-
-                if any(
-                    skip in path_str
-                    for skip in [".rels", "[Content_Types]", "docProps/", "_rels/"]
-                ):
+            for file_path in self.unpacked_dir.rglob("*"):
+                if file_path == content_types_file or not file_path.is_file():
                     continue
 
-                try:
-                    root_tag = lxml.etree.parse(str(xml_file)).getroot().tag
-                    root_name = root_tag.split("}")[-1] if "}" in root_tag else root_tag
-
-                    if root_name in declarable_roots and path_str not in declared_parts:
-                        errors.append(
-                            f"  {path_str}: File with <{root_name}> root not declared in [Content_Types].xml"
-                        )
-
-                except Exception:
-                    continue  
-
-            for file_path in all_files:
-                if file_path.suffix.lower() in {".xml", ".rels"}:
-                    continue
-                if file_path.name == "[Content_Types].xml":
-                    continue
-                if "_rels" in file_path.parts or "docProps" in file_path.parts:
+                relative_path = file_path.relative_to(self.unpacked_dir).as_posix()
+                if relative_path.lower() in declared_parts:
                     continue
 
-                extension = file_path.suffix.lstrip(".").lower()
-                if extension and extension not in declared_extensions:
-                    if extension in media_extensions:
-                        relative_path = file_path.relative_to(self.unpacked_dir)
-                        errors.append(
-                            f'  {relative_path}: File with extension \'{extension}\' not declared in [Content_Types].xml - should add: <Default Extension="{extension}" ContentType="{media_extensions[extension]}"/>'
-                        )
+                _, dot, extension = file_path.name.rpartition(".")
+                extension = extension.lower() if dot else ""
+                if extension and extension in declared_extensions:
+                    continue
+
+                part = f"File with extension '{extension}'" if extension else "File"
+                message = f"  {relative_path}: {part} not declared in [Content_Types].xml"
+                if extension in media_extensions:
+                    message += (
+                        f' - should add: <Default Extension="{extension}" '
+                        f'ContentType="{media_extensions[extension]}"/>'
+                    )
+                errors.append(message)
 
         except Exception as e:
             errors.append(f"  Error parsing [Content_Types].xml: {e}")
