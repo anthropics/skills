@@ -35,7 +35,7 @@ client.beta.sessions.events.send(
 
 Constraints:
 
-- **Model-gated: Claude Fable 5.1, Claude Mythos 5.1, Claude Fable 5, Claude Mythos 5, Claude Opus 5.5, Claude Opus 5, Claude Opus 4.8, Claude Sonnet 5.5, and Claude Haiku 5.5 (not Claude Sonnet 5).** Only the agent's **primary** model is checked - `system.message` lands on the primary thread only, so subagent models are not considered. On an unsupported primary model the event is rejected with a `model_does_not_support_mid_conversation_system` validation error.
+- **Model-gated: Claude Fable 5.2, Claude Mythos 5.2, Claude Fable 5.1, Claude Mythos 5.1, Claude Fable 5, Claude Mythos 5, Claude Opus 5.5, Claude Opus 5, Claude Opus 4.8, Claude Sonnet 5.5, and Claude Haiku 5.5 (not Claude Sonnet 5).** Only the agent's **primary** model is checked - `system.message` lands on the primary thread only, so subagent models are not considered. On an unsupported primary model the event is rejected with a `model_does_not_support_mid_conversation_system` validation error.
 - **While the session is idle with `stop_reason: requires_action`** (blocked on `user.custom_tool_result` / `user.tool_confirmation`), a `system.message` is accepted **only when it trails a tool result event in the same request**. Sent on its own - or alongside a `user.message` - it is rejected until the pending tool events are resolved.
 - `content` accepts 1-1000 text items.
 
@@ -278,14 +278,10 @@ some events carry useful metadata beyond the status change itself:
 }
 ```
 
-### Archive
+### Archive and delete
 
-When done with a session, archive it to free resources:
+Leave sessions in place after a run: they're the user's debugging record in the Console session viewer. Archive (`client.beta.sessions.archive(sessionId)`: read-only, no unarchive) or delete (`client.beta.sessions.delete(sessionId)`: permanent) only when the user explicitly asks.
 
-```ts
-await client.beta.sessions.archive(sessionId);
-```
-
-> Archiving a **session** is routine cleanup - sessions are per-run and disposable. **Do not generalize this to agents or environments**: those are persistent, reusable resources, and archiving them is permanent (no unarchive; new sessions cannot reference them). See `shared/managed-agents-overview.md` -> Common Pitfalls.
+> Archiving an agent or environment is permanent too, and new sessions can't reference it. See `shared/managed-agents-overview.md` -> Common Pitfalls.
 
 

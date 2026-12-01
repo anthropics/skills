@@ -23,13 +23,13 @@ for await (const event of stream) {
 
 ## Handling Different Content Types
 
-> **Fable 5 / Claude Opus 5.5 / Claude Opus 5 / Opus 4.8 / Opus 4.7 / Opus 4.6:** Use `thinking: {type: "adaptive"}`. On Claude Opus 5.5 and Claude Opus 5 adaptive is also what you get by omitting `thinking` entirely (Claude Opus 5.5 accepts no other setting - `disabled` and `budget_tokens` both 400). On older models, use `thinking: {type: "enabled", budget_tokens: N}` instead.
+> **Fable / Mythos 5/5.1/5.2 / Claude Opus 5.5 / Claude Opus 5 / Opus 4.8 / Opus 4.7 / Opus 4.6:** Use `thinking: {type: "adaptive"}`. On Claude Opus 5.5 and Claude Opus 5 adaptive is also what you get by omitting `thinking` entirely (Claude Opus 5.5 accepts no other setting - `disabled` and `budget_tokens` both 400). On older models, use `thinking: {type: "enabled", budget_tokens: N}` instead.
 
 ```typescript
 const stream = client.messages.stream({
   model: "claude-opus-5-5",
   max_tokens: 64000,
-  thinking: { type: "adaptive", display: "summarized" }, // display opt-in: default is omitted (empty thinking text) on Fable 5/5.1, Mythos 5/5.1, Claude Opus 5.5, Claude Opus 5, Opus 4.8/4.7, Claude Sonnet 5.5, and Claude Sonnet 5
+  thinking: { type: "adaptive", display: "summarized" }, // display opt-in: default is omitted (empty thinking text) on Fable 5/5.1/5.2, Mythos 5/5.1/5.2, Claude Opus 5.5, Claude Opus 5, Opus 4.8/4.7, Claude Sonnet 5.5, and Claude Sonnet 5
   messages: [{ role: "user", content: "Analyze this problem" }],
 });
 
@@ -63,7 +63,7 @@ for await (const event of stream) {
 
 ## Streaming with Tool Use (Tool Runner)
 
-Use the tool runner with `stream: true`. The outer loop iterates over tool runner iterations (messages), the inner loop processes stream events. `betaZodTool()` has no option for `eager_input_streaming`, so spread it onto the returned tool - without it the API buffers each tool-input parameter and `input_json_delta` arrives in one burst at the end (default rule: `shared/tool-use-concepts.md` -> Eager input streaming):
+Use the tool runner with `stream: true`. The outer loop iterates over tool runner iterations (messages), the inner loop processes stream events. Set `eager_input_streaming: true` on the tool - without it the API buffers each tool-input parameter and `input_json_delta` arrives in one burst at the end (default rule: `shared/tool-use-concepts.md` -> Eager input streaming). Before `@anthropic-ai/sdk` 0.136.0, spread it onto the returned tool: `{ ...betaZodTool({...}), eager_input_streaming: true }`. On 0.136.0 and later, pass it as an option:
 
 ```typescript
 import Anthropic from "@anthropic-ai/sdk";
@@ -72,17 +72,15 @@ import { z } from "zod";
 
 const client = new Anthropic();
 
-const getWeather = {
-  ...betaZodTool({
-    name: "get_weather",
-    description: "Get current weather for a location",
-    inputSchema: z.object({
-      location: z.string().describe("City and state, e.g., San Francisco, CA"),
-    }),
-    run: async ({ location }) => `72°F and sunny in ${location}`,
+const getWeather = betaZodTool({
+  name: "get_weather",
+  description: "Get current weather for a location",
+  inputSchema: z.object({
+    location: z.string().describe("City and state, e.g., San Francisco, CA"),
   }),
+  run: async ({ location }) => `72°F and sunny in ${location}`,
   eager_input_streaming: true, // stream tool input as it is generated
-};
+});
 
 let runner = client.beta.messages.toolRunner({
   model: "claude-opus-5-5",
@@ -97,14 +95,15 @@ let runner = client.beta.messages.toolRunner({
 // With eager input streaming the SDK parses each tool input when its block
 // closes. The runner validates it against the Zod schema and never calls
 // run() on input that fails; JSON it cannot parse at all rejects the
-// iteration. Re-issue only for that case - API errors are rethrown - with a
-// cap on consecutive failures. A consumed runner cannot be iterated again,
+// iteration. Re-issue for that case and for a connection dropped mid-stream,
+// which isn't an APIError either - API errors are rethrown - with a cap on
+// consecutive failures. A consumed runner cannot be iterated again,
 // so the retry builds a new one from runner.params, which holds the
 // conversation so far (the failed turn was never appended), so completed
 // tool calls are not re-run.
 //
-// The runner does not apply the stop-reason rules for you: check
-// stop_reason after each turn before the runner runs that turn's tools.
+// Check stop_reason after each turn (max_tokens with a tool_use, refusal);
+// releases before 0.121.0 run that turn's tools anyway.
 class TruncatedToolInput extends Error {}
 
 for (let attempt = 0; ; attempt++) {
@@ -131,8 +130,8 @@ for (let attempt = 0; ; attempt++) {
       attempt = 0; // the turn completed; the cap is on consecutive failures
       // A truncated tool input can still pass schema validation, so stop
       // before the runner executes it; a refusal can cut a tool_use off
-      // mid-input, so never run that turn's tools. pause_turn is not
-      // auto-resumed by the runner: see tool-use.md -> Server tools.
+      // mid-input, so never run that turn's tools. From 0.121.0 the runner
+      // resumes pause_turn itself: see tool-use.md -> Server tools.
       const hasToolUse = message.content.some((b) => b.type === "tool_use");
       if (message.stop_reason === "max_tokens" && hasToolUse) {
         throw new TruncatedToolInput("tool input truncated; retry with a higher max_tokens");
@@ -146,13 +145,13 @@ for (let attempt = 0; ; attempt++) {
     if (err instanceof Anthropic.APIError || err instanceof TruncatedToolInput || attempt >= 2) {
       throw err;
     }
-    console.error("tool input was not parseable JSON, re-issuing the turn");
+    console.error("tool input unparseable or connection dropped, re-issuing the turn");
     runner = client.beta.messages.toolRunner({ ...runner.params });
   }
 }
 ```
 
-With `betaZodTool` the runner validates each tool input against the Zod schema before calling `run` (a `betaTool()` JSON-Schema tool is not validated at runtime - validate inside `run`), which catches malformed input (missing or mistyped fields) the tolerant parser let through; JSON it cannot parse at all rejects the `for await` loop, so wrap it, rethrow API errors, and re-issue with a new runner built from `runner.params` and a cap on consecutive failures - the `tool_use` block never completed, so there is no `tool_use_id` to answer with an `is_error` result. The stop-reason rules are yours to apply, not the runner's: check each turn's `stop_reason` after `finalMessage()` - stop on `max_tokens` when the turn carries a `tool_use` (a truncated input can pass schema validation; a truncated text answer is just returned), stop on `refusal`, and resume `pause_turn` yourself (the runner does not; see `tool-use.md` -> Server tools with the tool runner and `shared/tool-use-concepts.md` -> Eager input streaming).
+With `betaZodTool` the runner validates each tool input against the Zod schema before calling `run` (a `betaTool()` JSON-Schema tool is not validated at runtime - validate inside `run`), which catches malformed input (missing or mistyped fields) the tolerant parser let through; JSON it cannot parse at all rejects the `for await` loop, so wrap it, rethrow API errors, and re-issue with a new runner built from `runner.params` and a cap on consecutive failures - the `tool_use` block never completed, so there is no `tool_use_id` to answer with an `is_error` result. Check each turn's `stop_reason` after `finalMessage()`: stop on `max_tokens` when the turn carries a `tool_use` (a truncated input can pass schema validation, and releases before 0.121.0 run that turn's tools anyway; a truncated text answer is just returned), and stop on `refusal` (`shared/tool-use-concepts.md` -> Eager input streaming). From 0.121.0 the runner resumes `pause_turn` itself (`tool-use.md` -> Server tools with the tool runner).
 
 ---
 
