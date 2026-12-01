@@ -18,8 +18,11 @@ def validate_skill(skill_path):
     if not skill_md.exists():
         return False, "SKILL.md not found"
 
-    # Read and validate frontmatter
-    content = skill_md.read_text()
+    # Read and validate frontmatter (utf-8-sig strips a UTF-8 BOM, which
+    # Windows editors and PowerShell add by default, so '---' at position
+    # 0 is not defeated by a leading U+FEFF; an explicit encoding also
+    # avoids the locale-dependent default codec on Windows)
+    content = skill_md.read_text(encoding="utf-8-sig")
     if not content.startswith('---'):
         return False, "No YAML frontmatter found"
 
