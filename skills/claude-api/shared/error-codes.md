@@ -60,7 +60,7 @@ This file documents HTTP error codes returned by the Claude API, their common ca
 - OAuth bearer token sent via `x-api-key` instead of `Authorization: Bearer`
 - Both `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` set - the API key wins over the token (some older SDK majors send both headers), so a stale key fails even when the token is valid; unset the one you don't mean to use
 
-**Fix:** Set `ANTHROPIC_API_KEY`, or run `ant auth login` and leave the client constructor empty. For raw HTTP with an OAuth token, use `Authorization: Bearer <token>` (not `x-api-key:`); on some routes it also needs a beta header (`shared/anthropic-cli.md`).
+**Fix:** Set `ANTHROPIC_API_KEY`, or run `ant auth login` and leave the client constructor empty. For raw HTTP with an OAuth token, use `Authorization: Bearer <token>` (not `x-api-key:`); if it still answers 401, see `shared/anthropic-cli.md`.
 
 ---
 

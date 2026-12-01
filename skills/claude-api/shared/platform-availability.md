@@ -80,5 +80,5 @@ Before relying on a feature marked unconfirmed, check its page in `shared/live-s
 | Server-side `fallbacks` | beta, including the `"default"` form on Claude Sonnet 5.5. If the API rejects the field, drop it and use the SDK's `BetaRefusalFallbackMiddleware` (`shared/model-migration.md`) |
 | Fine-grained tool streaming | Yes - if `eager_input_streaming` returns a 400, leave it off |
 | `inference_geo` (data residency) | Yes - `"global"` by default; for US-only inference, set `"us"` on each request (1.1x price). The workspace's geo settings are read-only |
-| User profiles | unconfirmed. SDK clients released through 2026-10-21 send these calls to a workspace route that returns 404 for most organizations; Ruby raises `NotImplementedError`, and Go's Google Cloud client has no top-level `UserProfiles`, only `client.Beta.UserProfiles`. Upgrade to the latest SDK and test before relying on it |
+| User profiles | Yes. `/v1/user_profiles` uses the base URL without the workspace. Older SDK releases sent these calls to the workspace URL (Ruby raised `NotImplementedError`): upgrade to the latest SDK |
 

@@ -30,7 +30,7 @@ print(store.id)  # memstore_01Hx...
 
 Other SDKs: TypeScript `client.beta.memoryStores.create({...})`; Go `client.Beta.MemoryStores.New(ctx, ...)`. See `shared/managed-agents-api-reference.md` -> SDK Method Reference for the full per-language table.
 
-Stores support `retrieve` / `update` / `list` (with `include_archived`, `created_at_{gte,lte}` filters) / `delete` / **`archive`**. An archived store can't be attached to new sessions, its memories can't be created or updated, and the store itself can't be updated; no unarchive. Through the API you can still read and delete its memories, redact past versions, and delete the store. Sessions already attached to it keep reading, but their writes don't reach the store. Their file deletes fail on cloud sandboxes but reach the store from self-hosted ones, unless the worker's delete propagation setting stops them.
+Stores support `retrieve` / `update` / `list` (with `include_archived`, `created_at_{gte,lte}` filters) / `delete` / **`archive`**. An archived store can't be attached to new sessions, its memories can't be created or updated, and the store itself can't be updated; no unarchive. Through the API you can still read and delete its memories, redact past versions, and delete the store. Existing session attachments continue, but the store rejects new memory writes.
 
 ### Seed with content (optional)
 

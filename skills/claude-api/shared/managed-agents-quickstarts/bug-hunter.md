@@ -65,7 +65,7 @@ Then write /mnt/session/outputs/bug-report.md: the confirmed bugs, worst first, 
 Rules
 - One file, or a bug the user already suspects: do it yourself, without a run.
 - Give the run a 30-minute time limit. Open each phase once, at the top level. A run has no clock and no random numbers, so name agents by slice or candidate number.
-- At most 20 agents work at once, in every phase. step.parallel starts all of its items together and has no option to limit them, so the program numbers the candidates, cuts them into groups of at most 20, and awaits each group, second provers included, before it starts the next.
+- At most 20 agents work at once, in every phase. The program numbers the candidates, cuts them into groups of at most 20, and waits for each group, second provers included, before it starts the next.
 - This session has no named agents to call. So in the program for the run, every step.agent call defines its own agent with define, giving it a name and a system prompt, and never uses agent. Leave model out of define, so every agent uses your model.
 - Leave tools out of define as well, always. The agents in a run get their tools from the engine, which hands down yours and nothing more.
 - One agent failing must not fail the run. Ask agents for short answers with file paths. Tests and their output go in files under /tmp/hunt, not in the answer.

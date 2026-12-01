@@ -5,7 +5,7 @@ preserved thinking controls turned on, and report what the API drops and why.
 Dependency-free (Python 3.8+, urllib only). Credentials come from the environment:
 ANTHROPIC_API_KEY (sent as x-api-key) or ANTHROPIC_AUTH_TOKEN (sent as "Authorization: Bearer ...";
 for example the short-lived token an OAuth login provides). When both are set only the token is
-sent -- with both headers the API would use the key. This script does not print a credential
+sent -- the API expects one credential for each request. This script does not print a credential
 itself. If a response repeats a credential of 8 or more characters as it was sent,
 "[credential not shown]" replaces it; a shorter, partial or re-encoded copy can still reach the
 terminal and the --json file.
@@ -445,7 +445,7 @@ def header_safe(name, value):
 
 def read_credentials():
     """Credential headers from the environment, or None when neither variable has a value. Exactly
-    one header is sent: with x-api-key and Authorization together the API would use the key, so when
+    one header is sent: the API expects one credential for each request, so when
     both variables are set only the token is sent. Whitespace around a value is dropped; a value
     still unsafe to send ends the run."""
     # A .env file with Windows line endings leaves a CR on the value when sourced.
@@ -454,7 +454,7 @@ def read_credentials():
     if token:
         if key:
             sys.stderr.write("both ANTHROPIC_API_KEY and ANTHROPIC_AUTH_TOKEN are set; sending only the token"
-                             " (with both headers the API would use the key)\n")
+                             " (the API expects one credential for each request)\n")
         return {"authorization": "Bearer " + header_safe("ANTHROPIC_AUTH_TOKEN", token)}
     if key:
         return {"x-api-key": header_safe("ANTHROPIC_API_KEY", key)}

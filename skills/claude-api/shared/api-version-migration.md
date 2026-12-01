@@ -126,7 +126,7 @@ Tests that assert these parameters pass through: keep them meaningful by asserti
 
 ### 2. A `document` block directly in an `assistant` message returns an error
 
-**[BREAKS]** On `2026-10-21`, a request that places a `document` block directly in an `assistant` message returns a 400 error that says where each such block is. Move the document into a `user` message at the point the conversation needs it. A document nested inside another block - such as a web fetch tool result that Claude returned - is still accepted, so do not strip documents out of Claude's own tool results when you send them back. The check also applies to token counting and to each request in a Message Batch created with `2026-10-21`.
+**[BREAKS]** On `2026-10-21`, a request that places a `document` block directly in an `assistant` message returns a 400 error. Move the document into a `user` message at the point the conversation needs it. A document nested inside another block - such as a web fetch tool result that Claude returned - is still accepted, so do not strip documents out of Claude's own tool results when you send them back. The check also applies to token counting and to each request in a Message Batch created with `2026-10-21`.
 
 This is almost always a bug in how history is built (a document attached to the wrong role), not a pattern to port; fix it where the message is assembled.
 

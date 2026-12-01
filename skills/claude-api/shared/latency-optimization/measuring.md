@@ -46,7 +46,7 @@ Find out **why the slow tasks are slow**, because p50 and p90 respond to differe
   - Long work: shortening every task helps - fewer calls per task, faster output (fast mode), or a model or effort that writes less - and a limit on the longest task bounds what remains.
   - Sampling variance: a second attempt is likely to be an ordinary one, so a hedged request can help. A limit bounds what remains.
   - Stalls: attack the stall - pre-warm the cache, move compaction into the background, give slow tools timeouts, keep rate-limit headroom.
-- **A lever can help one percentile and not the other, or help one metric and hurt another.** Lower effort often moves p50 more than p90; a smaller model can cut p50 and raise p90 if it writes more on hard tasks, or delay the first visible output if it thinks first. Check each on the metric and percentile the user chose, and on a second wait they watch, if there is one (the first visible output, say, while the whole task is being shortened).
+- **A lever can help one percentile and not the other, or help one metric and hurt another.** For example, a smaller model can delay the first visible output if it thinks first. Check each on the metric and percentile the user chose, and on a second wait they watch, if there is one (the first visible output, say, while the whole task is being shortened).
 
 ## Where and when the baseline was measured
 
@@ -56,11 +56,11 @@ The baseline describes the starting point only; comparisons use the baseline in 
 
 ## Comparing two versions
 
-The same request can take noticeably different times from one hour to the next, for reasons that have nothing to do with the change. So:
+Latency also depends on things no change here affects, such as traffic load and time of day. So:
 
 - **Compare on the same tasks, paired**, and report each lever as a ratio to its comparison (x0.8 means 0.8 times the comparison's seconds) at the chosen percentile, with its interval.
 - **Interleave the versions in time** (A, B, A, B, alternating runs, or side by side) rather than running all of A and then all of B, so drift in service speed lands on both sides. Concurrency changes the seconds: keep the total number of requests in flight the same whenever seconds are compared, and low enough that timed runs don't meet rate limits.
-- **Time what you compare against in the same run as the change.** Never reuse seconds from an earlier run, even when that configuration hasn't changed: drift since then would read as the lever's effect. Comparisons between models need this most, since speed can drift by different amounts on each.
+- **Time what you compare against in the same run as the change.** Never reuse seconds from an earlier run, even when that configuration hasn't changed: drift since then would read as the lever's effect.
 - **Measure the noise first.** It is the gap between two runs of the current setup, side by side over the same tasks, worked out before any changed version's results are read. Noise measured on a subset serves comparisons on that subset only.
 - **Decide in advance what counts as a difference**: for example, a bootstrap test over tasks at p < 0.05 (equivalently, a 95% interval on the ratio that excludes 1), and check that each run points the same way. Anything else is **"can't tell"** - the measurement couldn't separate it from no change, which is not the same as no change, and a real change may still be there.
 - **When a lever's ratio disagrees between runs by more than the noise**, give it more runs spread over a longer window, and report the range, not the pooled figure alone.
