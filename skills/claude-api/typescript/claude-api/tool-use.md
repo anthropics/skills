@@ -99,7 +99,7 @@ for await (const message of runner) {
   const calls = message.content.filter(
     (b): b is Anthropic.Beta.Messages.BetaToolUseBlock => b.type === "tool_use",
   );
-  if (calls.length === 0 || userApproved(calls)) continue; // the runner runs the tools, or the loop ends
+  if (calls.length === 0 || (await userApproved(calls))) continue; // the runner runs the tools, or the loop ends
   runner.pushMessages(
     { role: "assistant", content: message.content },
     {
@@ -152,6 +152,8 @@ while (true) {
     (b): b is Anthropic.ToolUseBlock => b.type === "tool_use",
   );
 
+  if (toolUseBlocks.length === 0) break; // rare: a tool_use stop with no tool call
+
   messages.push({ role: "assistant", content: response.content });
 
   const toolResults: Anthropic.ToolResultBlockParam[] = [];
@@ -170,7 +172,7 @@ while (true) {
 
 ### Streaming Manual Loop
 
-Use `client.messages.stream()` + `finalMessage()` instead of `.create()` when you need streaming within a manual loop. Text deltas are streamed on each iteration; `finalMessage()` collects the complete `Message` so you can inspect `stop_reason` and extract tool-use blocks. Set `eager_input_streaming: true` on each tool so large inputs stream as generated; the server then no longer validates them, so validate each parsed input against the tool's schema before running it, stop on `max_tokens` / `refusal`, and retry the SDK's JSON error, rethrowing API errors (`shared/tool-use-concepts.md` -> Eager input streaming). Schema validation is not path validation: the model-supplied `path` is untrusted output, so confine it to a project root before writing (the text-editor security note in the same file):
+Use `client.messages.stream()` + `finalMessage()` instead of `.create()` when you need streaming within a manual loop. Text deltas are streamed on each iteration; `finalMessage()` collects the complete `Message` so you can inspect `stop_reason` and extract tool-use blocks. Set `eager_input_streaming: true` on each tool so large inputs stream as generated; the server then no longer validates them, so validate each parsed input against the tool's schema before running it, run tools only when `stop_reason` is `tool_use` (resume `pause_turn` without running any), and retry the SDK's JSON error, rethrowing API errors (`shared/tool-use-concepts.md` -> Eager input streaming). Schema validation is not path validation: the model-supplied `path` is untrusted output, so confine it to a project root before writing (the text-editor security note in the same file):
 
 ```typescript
 import Anthropic from "@anthropic-ai/sdk";
@@ -223,10 +225,6 @@ while (true) {
     continue;
   }
 
-  if (message.stop_reason === "end_turn") break;
-  // A refusal can cut a tool_use off mid-input; never run that turn's tools.
-  if (message.stop_reason === "refusal") break;
-
   // Server-side tool hit iteration limit; append assistant turn and re-send to continue
   if (message.stop_reason === "pause_turn") {
     messages.push({ role: "assistant", content: message.content });
@@ -236,14 +234,19 @@ while (true) {
   const toolUseBlocks = message.content.filter(
     (b): b is Anthropic.ToolUseBlock => b.type === "tool_use",
   );
-  if (toolUseBlocks.length === 0) break; // other terminal stop
 
-  // A tool input cut off at max_tokens usually parses as a valid partial
-  // object; check the stop reason and retry with a higher max_tokens
-  // instead of running the tool on truncated input.
-  if (message.stop_reason === "max_tokens") {
-    throw new Error("tool input truncated (max_tokens); retry with a higher max_tokens");
+  // A cut-off tool input usually parses as a valid partial object; check the
+  // stop reason instead of running the tool on truncated input.
+  if (
+    (message.stop_reason === "max_tokens" || message.stop_reason === "model_context_window_exceeded") &&
+    toolUseBlocks.length > 0
+  ) {
+    throw new Error(`tool input truncated (${message.stop_reason}); raise max_tokens or shorten the conversation`);
   }
+
+  // Run tools only on tool_use: any other stop, such as a refusal, can cut a
+  // tool call off. Rarely, a tool_use stop has no tool call.
+  if (message.stop_reason !== "tool_use" || toolUseBlocks.length === 0) break;
 
   messages.push({ role: "assistant", content: message.content });
 
@@ -471,11 +474,14 @@ const OUTPUT_DIR = "./claude_outputs";
 await fs.promises.mkdir(OUTPUT_DIR, { recursive: true });
 
 for (const block of response.content) {
-  if (block.type === "bash_code_execution_tool_result") {
+  if (
+    block.type === "bash_code_execution_tool_result" ||
+    block.type === "code_execution_tool_result"
+  ) {
     const result = block.content;
-    if (result.type === "bash_code_execution_result" && result.content) {
+    if ("content" in result) { // errors have no content
       for (const fileRef of result.content) {
-        if (fileRef.type === "bash_code_execution_output") {
+        if (fileRef.file_id) {
           const metadata = await client.beta.files.retrieveMetadata(
             fileRef.file_id,
           );
@@ -506,7 +512,7 @@ const response1 = await client.messages.create({
   messages: [
     {
       role: "user",
-      content: "Install tabulate and create data.json with sample user data",
+      content: "Create data.json with sample user data",
     },
   ],
   tools: [{ type: "code_execution_20260120", name: "code_execution" }],

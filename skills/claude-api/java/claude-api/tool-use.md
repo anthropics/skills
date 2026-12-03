@@ -237,11 +237,14 @@ for (ContentBlock block : response.content()) {
             System.out.println("stderr: " + result.stderr());
             System.out.println("exit: " + result.returnCode());
         });
+        r.content().encryptedCodeExecutionResultBlock().ifPresent(result -> // no readable stdout
+            System.out.println("exit: " + result.returnCode() + " stderr: " + result.stderr()));
+        r.content().error().ifPresent(error -> System.out.println("error: " + error.errorCode()));
     });
 }
 ```
 
-**Reading bash code execution results:** Code execution returns `bashCodeExecutionToolResult()` blocks, or `codeExecutionToolResult()` blocks when another tool in the request lists code execution in its allowed callers (as `web_search_20260209` and later do by default). Bash blocks hold the exit code and any files Claude wrote. Download a file with `client.files().download(fileId)`.
+**Reading bash code execution results:** Code execution returns `bashCodeExecutionToolResult()` blocks, or `codeExecutionToolResult()` blocks when another tool in the request lists code execution in its allowed callers (as `web_search_20260209` and later do by default). Both kinds can hold the exit code and any files Claude wrote. A `codeExecutionToolResult()` block can be encrypted, with no readable stdout. Download a file with `client.files().download(fileId)`.
 
 ```java
 import com.anthropic.core.http.HttpResponse;
@@ -258,6 +261,17 @@ for (ContentBlock block : response.content()) {
             System.out.println("exit: " + result.returnCode());
             result.content().forEach(output -> fileIds.add(output.fileId()));
         }));
+    block.codeExecutionToolResult().ifPresent(r -> {
+        r.content().resultBlock().ifPresent(result -> {
+            System.out.println("stdout: " + result.stdout());
+            System.out.println("exit: " + result.returnCode());
+            result.content().forEach(output -> fileIds.add(output.fileId()));
+        });
+        r.content().encryptedCodeExecutionResultBlock().ifPresent(result -> {
+            System.out.println("encrypted output, exit: " + result.returnCode() + " stderr: " + result.stderr());
+            result.content().forEach(output -> fileIds.add(output.fileId()));
+        });
+    });
 }
 for (String fileId : fileIds) {
     try (HttpResponse file = client.files().download(fileId)) {
@@ -338,7 +352,8 @@ import com.anthropic.models.beta.messages.BetaToolUseBlock;
 for (BetaMessage message : runner) {
     List<BetaToolUseBlock> calls = new ArrayList<>();
     message.content().forEach(block -> block.toolUse().ifPresent(calls::add));
-    if (calls.stream().allMatch(use -> approved(use.name()))) {
+    // Show the person use.name() and use._input(), not just the name
+    if (calls.stream().allMatch(use -> approved(use))) {
         continue; // the runner runs the tools, or the loop ends
     }
     List<BetaContentBlockParam> denials = new ArrayList<>();

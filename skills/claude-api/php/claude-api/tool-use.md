@@ -62,7 +62,7 @@ foreach ($runner as $message) {
 
 ### Denying a tool call in the runner
 
-For human approval, use the manual loop below. If you use the runner, it yields each assistant message before it runs that message's tools. To deny a call, push that message's role and content, then a user message holding one `tool_result` per tool call: the runner sends those and never calls `run`. Without the `tool_result` it runs the tool. Pass each message as its own argument. To replace the whole history instead, call `setMessagesParams(['messages' => $history])`; a bare list is a fatal error.
+For human approval, use the manual loop below. If you use the runner, it yields each assistant message before it runs that message's tools. To deny a call, push that message's role and content, then a user message holding one `tool_result` per tool call: the runner sends those and never calls `run`. Without the `tool_result` it runs the tool. Pass each message as its own argument. To replace the whole history instead, call `setMessagesParams(['messages' => $history])`; a bare list is a fatal error. After a denied call, also set the container ID, as below, or the next request loses the code execution container. If the run uses Skills, set `['container' => ['id' => $message->container->id, 'skills' => $skills]]` instead. Set it only when you deny a call: calling `setMessagesParams()` also stops the runner from running that message's tools. On turns you don't change, recent SDK releases carry the container forward themselves.
 
 ```php
 $runner = $client->beta->messages->toolRunner(
@@ -77,6 +77,9 @@ foreach ($runner as $message) {
     $toolUses = array_values(array_filter($message->content, fn ($block) => $block->type === 'tool_use'));
     if ($toolUses === [] || userApproved($toolUses)) {
         continue;  // the runner runs the tools, or the loop ends
+    }
+    if ($message->container !== null) {
+        $runner->setMessagesParams(['container' => $message->container->id]);
     }
     $runner->pushMessages(
         ['role' => 'assistant', 'content' => $message->content],
@@ -113,14 +116,34 @@ $tools = [
 
 $messages = [['role' => 'user', 'content' => 'What is the weather in SF?']];
 
-$response = $client->messages->create(
-    model: 'claude-opus-5-5',
-    maxTokens: 16000,
-    tools: $tools,
-    messages: $messages,
-);
+$container = null;
+$pauses = 0;
 
-while ($response->stopReason === 'tool_use') {  // camelCase property
+while (true) {
+    $response = $client->messages->create(
+        model: 'claude-opus-5-5',
+        maxTokens: 16000,
+        tools: $tools,
+        messages: $messages,
+        container: $container,  // only set once a response has one
+    );
+    $container = $response->container?->id ?? $container;
+
+    // Server-side tool hit its iteration limit: append the turn and re-send
+    if ($response->stopReason === 'pause_turn') {  // camelCase property
+        if (++$pauses > 5) {
+            throw new RuntimeException('turn still paused after 5 resumes');
+        }
+        $messages[] = ['role' => 'assistant', 'content' => $response->content];
+        continue;
+    }
+    $pauses = 0;
+
+    // Run tools only on tool_use: any other stop can cut a tool call off
+    if ($response->stopReason !== 'tool_use') {
+        break;
+    }
+
     $toolResults = [];
     foreach ($response->content as $block) {
         if ($block instanceof ToolUseBlock) {
@@ -136,16 +159,13 @@ while ($response->stopReason === 'tool_use') {  // camelCase property
         }
     }
 
+    if ($toolResults === []) {
+        break;  // rare: a tool_use stop with no tool call
+    }
+
     // Append assistant turn + user turn with tool results
     $messages[] = ['role' => 'assistant', 'content' => $response->content];
     $messages[] = ['role' => 'user', 'content' => $toolResults];
-
-    $response = $client->messages->create(
-        model: 'claude-opus-5-5',
-        maxTokens: 16000,
-        tools: $tools,
-        messages: $messages,
-    );
 }
 
 // Final text response
@@ -248,6 +268,7 @@ $response = $client->beta->messages->create(
             url: 'https://example.com/mcp',
         ),
     ],
+    tools: [['type' => 'mcp_toolset', 'mcpServerName' => 'my-server']],  // required: must match the server name
     betas: ['mcp-client-2025-11-20'],  // only valid on ->beta->messages
     messages: [['role' => 'user', 'content' => 'Use the MCP tools']],
 );

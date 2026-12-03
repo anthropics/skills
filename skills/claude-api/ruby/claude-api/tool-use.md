@@ -51,7 +51,7 @@ end
 
 ### Denying a tool call in the runner
 
-For human approval, use the manual loop below. If you use the runner, `each_message` yields each assistant message before its tools run. To deny a call, pass that message's role and content and a user message holding one `tool_result` per tool call to `runner.feed_messages` (separate arguments, not an array): the runner sends those and never calls the tool. `runner.params[:messages] = ...` does the same, but appending in place with `<<` doesn't, and the tool still runs. `max_iterations:` doesn't count a turn you answered with `feed_messages`, so bound those yourself.
+For human approval, use the manual loop below. If you use the runner, `each_message` yields each assistant message before its tools run. To deny a call, pass that message's role and content and a user message holding one `tool_result` per tool call to `runner.feed_messages` (separate arguments, not an array): the runner sends those and never calls the tool. `runner.params[:messages] = ...` does the same, but appending in place with `<<` doesn't, and the tool still runs. `max_iterations:` doesn't count a turn you answered with `feed_messages`, so bound those yourself. The runner doesn't carry the container forward on those turns either, so in a run with code execution (including web tools with dynamic filtering) set it yourself, as below.
 
 ```ruby
 runner = client.beta.messages.tool_runner(
@@ -67,6 +67,13 @@ runner.each_message do |message|
   tool_uses = message.content.select { |block| block.type == :tool_use }
   next if tool_uses.empty? || user_approved?(tool_uses)
   break if (denied_turns += 1) > 5
+
+  if (container_id = message.container&.id)
+    pinned = runner.params[:container]
+    # Keep any skills in the container setting
+    runner.params[:container] =
+      pinned.nil? || pinned.is_a?(String) ? container_id : { **pinned.to_h, id: container_id }
+  end
 
   runner.feed_messages(
     { role: "assistant", content: message.content },

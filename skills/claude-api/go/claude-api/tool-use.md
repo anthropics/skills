@@ -134,6 +134,7 @@ func main() {
         anthropic.NewUserMessage(anthropic.NewTextBlock("What is 2 + 3?")),
     }
 
+    pauses := 0
     for {
         resp, err := client.Messages.New(context.Background(), anthropic.MessageNewParams{
             Model:     "claude-opus-5-5",
@@ -149,15 +150,35 @@ func main() {
         //    resp.ToParam() converts Message -> MessageParam in one call.
         messages = append(messages, resp.ToParam())
 
-        // 3. Walk content blocks. ContentBlockUnion is a flattened struct;
-        //    use block.AsAny().(type) to switch on the actual variant.
+        // 3. Print any text. ContentBlockUnion is a flattened struct;
+        //    use block.AsAny() to get the actual variant.
+        for _, block := range resp.Content {
+            if text, ok := block.AsAny().(anthropic.TextBlock); ok {
+                fmt.Println(text.Text)
+            }
+        }
+
+        // Server-side tool hit its iteration limit: re-send to continue
+        // (once a response has a container, send its ID on every later request)
+        if resp.StopReason == anthropic.StopReasonPauseTurn {
+            pauses++
+            if pauses > 5 {
+                log.Fatal("turn still paused after 5 resumes")
+            }
+            continue
+        }
+        pauses = 0
+
+        // 4. Run tools only on tool_use: any other stop can cut a tool call off
+        if resp.StopReason != anthropic.StopReasonToolUse {
+            break
+        }
+
         toolResults := []anthropic.ContentBlockParamUnion{}
         for _, block := range resp.Content {
             switch variant := block.AsAny().(type) {
-            case anthropic.TextBlock:
-                fmt.Println(variant.Text)
             case anthropic.ToolUseBlock:
-                // 4. Parse the tool input. Use variant.JSON.Input.Raw() to get the
+                // 5. Parse the tool input. Use variant.JSON.Input.Raw() to get the
                 //    raw JSON - block.Input is json.RawMessage, not the parsed value.
                 var in struct {
                     A int `json:"a"`
@@ -167,15 +188,15 @@ func main() {
                     log.Fatal(err)
                 }
                 result := fmt.Sprintf("%d", in.A+in.B)
-                // 5. NewToolResultBlock(toolUseID, content, isError) builds the
+                // 6. NewToolResultBlock(toolUseID, content, isError) builds the
                 //    ContentBlockParamUnion for you. block.ID is the tool_use_id.
                 toolResults = append(toolResults,
                     anthropic.NewToolResultBlock(block.ID, result, false))
             }
         }
 
-        // 6. Exit when Claude stops asking for tools
-        if resp.StopReason != anthropic.StopReasonToolUse {
+        // Rare: a tool_use stop with no tool call. Don't send an empty user message.
+        if len(toolResults) == 0 {
             break
         }
 
@@ -216,7 +237,7 @@ Also available: `WebFetchTool20260318Param` (set `UseCache: anthropic.Bool(false
 
 ### Code Execution Results and Generated Files
 
-`CodeExecutionTool20260521Param` (non-beta, on `client.Messages.New`) returns `BashCodeExecutionToolResultBlock`; `b.Content` is a union, so check `b.Content.Type` first. Files Claude wrote are in `b.Content.Content`, one `FileID` each. When another tool in the request lists code execution in its `AllowedCallers` (as `web_search_20260209` and later do by default), the output can come back as a `CodeExecutionToolResultBlock` instead, with the same `Content.Stdout` / `Stderr` / `ReturnCode`.
+`CodeExecutionTool20260521Param` (non-beta, on `client.Messages.New`) returns `BashCodeExecutionToolResultBlock`; `b.Content` is a union, so check `b.Content.Type` first. Files Claude wrote are in `b.Content.Content`, one `FileID` each. When another tool in the request lists code execution in its `AllowedCallers` (as `web_search_20260209` and later do by default), the output can come back as a `CodeExecutionToolResultBlock` instead, with the same `Content.Stderr` / `ReturnCode`, and `Content.Stdout` unless the result is encrypted.
 
 ```go
 var fileIDs []string
@@ -234,7 +255,17 @@ for _, block := range response.Content {
             fmt.Println("error:", b.Content.ErrorCode)
         }
     case anthropic.CodeExecutionToolResultBlock:
-        fmt.Println("stdout:", b.Content.Stdout)
+        switch b.Content.Type {
+        case "code_execution_result":
+            fmt.Println("stdout:", b.Content.Stdout, "exit:", b.Content.ReturnCode)
+        case "encrypted_code_execution_result": // no readable stdout
+            fmt.Println("encrypted output, exit:", b.Content.ReturnCode, "stderr:", b.Content.Stderr)
+        default:
+            fmt.Println("error:", b.Content.ErrorCode)
+        }
+        for _, output := range b.Content.Content {
+            fileIDs = append(fileIDs, output.FileID)
+        }
     }
 }
 

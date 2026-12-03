@@ -7,8 +7,8 @@ The Files API is out of beta. In current SDKs `client.beta.files` has breaking s
 ## Key Facts
 
 - Maximum file size: 500 MB
-- Total storage: 100 GB per organization
-- Files persist until deleted
+- Total storage: 1 TB per organization
+- Files persist until deleted or until their optional expiry
 - File operations (upload, list, delete) are free; content used in messages is billed as input tokens
 - Not available on Amazon Bedrock or Google Vertex AI
 
