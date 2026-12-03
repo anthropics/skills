@@ -19,6 +19,8 @@ client = anthropic.Anthropic()
 # Explicit API key (only when you must inject a specific key)
 client = anthropic.Anthropic(api_key="your-api-key")
 
+client = anthropic.Anthropic(default_headers={"anthropic-workspace-id": "wrkspc_..."})  # key not scoped to one workspace
+
 # Async client
 async_client = anthropic.AsyncAnthropic()
 ```
@@ -467,7 +469,7 @@ if fallback_ran and response.stop_reason != "refusal":
     print(f"Served by {response.model}")
 ```
 
-A `stop_reason: "refusal"` on the final response means the whole chain refused. This array form takes `server-side-fallback-2026-06-01` or `-2026-07-01`; the `fallbacks: "default"` scalar form needs `-2026-07-01` (see `shared/model-migration.md` -> Migrating to Claude Opus 5 -> New API features). Any other `server-side-fallback-*` value returns a 400. The parameter is rejected on the Batches API and unavailable on Amazon Bedrock, Vertex AI, and Microsoft Foundry - register the client-side `BetaRefusalFallbackMiddleware` on the client there instead. Full semantics (sticky routing, billing, streaming, echoing fallback turns back): `shared/model-migration.md` -> Migrating to Claude Fable 5.1 -> `refusal` stop reason.
+A `stop_reason: "refusal"` on the final response means the whole chain refused. This array form takes `server-side-fallback-2026-06-01` or `-2026-07-01`; the `fallbacks: "default"` scalar form needs `-2026-07-01` (see `shared/model-migration.md` -> Migrating to Claude Opus 5 -> New API features). Any other `server-side-fallback-*` value returns a 400. The Batches API rejects the parameter. It is unavailable on Amazon Bedrock, Vertex AI and Microsoft Foundry, and the docs don't list it for Claude Platform on AWS - register the client-side `BetaRefusalFallbackMiddleware` on the client there instead. Full semantics (sticky routing, billing, streaming, echoing fallback turns back): `shared/model-migration.md` -> Migrating to Claude Fable 5.1 -> `refusal` stop reason.
 
 ---
 
@@ -526,43 +528,4 @@ count_response = client.messages.count_tokens(
 
 estimated_input_cost = count_response.input_tokens * 0.000004  # $4/1M tokens
 print(f"Estimated input cost: ${estimated_input_cost:.4f}")
-```
-
----
-
-## Retry with Exponential Backoff
-
-> **Note:** The Anthropic SDK automatically retries rate limit (429) and server errors (5xx) with exponential backoff. You can configure this with `max_retries` (default: 2). Only implement custom retry logic if you need behavior beyond what the SDK provides.
-
-```python
-import time
-import random
-import anthropic
-
-def call_with_retry(
-    client: anthropic.Anthropic,
-    max_retries: int = 5,
-    base_delay: float = 1.0,
-    max_delay: float = 60.0,
-    **kwargs
-):
-    """Call the API with exponential backoff retry."""
-    last_exception = None
-
-    for attempt in range(max_retries):
-        try:
-            return client.messages.create(**kwargs)
-        except anthropic.RateLimitError as e:
-            last_exception = e
-        except anthropic.APIStatusError as e:
-            if e.status_code >= 500:
-                last_exception = e
-            else:
-                raise  # Client errors (4xx except 429) should not be retried
-
-        delay = min(base_delay * (2 ** attempt) + random.uniform(0, 1), max_delay)
-        print(f"Retry {attempt + 1}/{max_retries} after {delay:.1f}s")
-        time.sleep(delay)
-
-    raise last_exception
 ```

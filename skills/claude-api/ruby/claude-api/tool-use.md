@@ -49,6 +49,34 @@ client.beta.messages.tool_runner(
 end
 ```
 
+### Denying a tool call in the runner
+
+For human approval, use the manual loop below. If you use the runner, `each_message` yields each assistant message before its tools run. To deny a call, pass that message's role and content and a user message holding one `tool_result` per tool call to `runner.feed_messages` (separate arguments, not an array): the runner sends those and never calls the tool. `runner.params[:messages] = ...` does the same, but appending in place with `<<` doesn't, and the tool still runs. `max_iterations:` doesn't count a turn you answered with `feed_messages`, so bound those yourself.
+
+```ruby
+runner = client.beta.messages.tool_runner(
+  model: :"claude-opus-5-5",
+  max_tokens: 16000,
+  max_iterations: 5,
+  tools: [SendEmail.new],
+  messages: [{ role: "user", content: "Email the report to the team" }]
+)
+
+denied_turns = 0
+runner.each_message do |message|
+  tool_uses = message.content.select { |block| block.type == :tool_use }
+  next if tool_uses.empty? || user_approved?(tool_uses)
+  break if (denied_turns += 1) > 5
+
+  runner.feed_messages(
+    { role: "assistant", content: message.content },
+    { role: "user", content: tool_uses.map { |block|
+      { type: "tool_result", tool_use_id: block.id, content: "user declined", is_error: true }
+    } }
+  )
+end
+```
+
 ### Manual Loop
 
 See the [shared tool use concepts](../../shared/tool-use-concepts.md) for the tool definition format and agentic loop pattern.

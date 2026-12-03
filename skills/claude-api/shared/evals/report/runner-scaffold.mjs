@@ -293,8 +293,10 @@ async function withBackoff(fn, retry, deadline = Infinity, tries = 5) {
     }
     try { return await fn(); } catch (e) {
       const status = e?.status ?? e?.response?.status;
+      // An error event in a stream has no useful status, so read its type. Never match the message.
+      const type = e?.type ?? e?.error?.error?.type ?? e?.error?.type;
       const transient = status === 429 || status === 529 || (status >= 500 && status < 600)
-        || /overloaded|rate.?limit/i.test(String(e?.message ?? ''));
+        || ['rate_limit_error', 'overloaded_error', 'api_error', 'timeout_error'].includes(type);
       if (!transient || attempt >= tries - 1) throw e;
       const delay = Math.min(60_000, 1000 * 2 ** attempt) * (0.5 + Math.random());
       // Never start a retry that would outlive the case's wall-clock ceiling - 

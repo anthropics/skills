@@ -33,6 +33,22 @@ console.log(`File ID: ${uploaded.id}`);
 console.log(`Size: ${uploaded.size_bytes} bytes`);
 ```
 
+### Set an Expiry
+
+`expires_in_seconds` sets when a file expires: a whole number of seconds from 3,600 (1 hour) to 7,776,000 (90 days), counted from the upload. It can't be changed later.
+
+```typescript
+const temporary = await client.files.upload({
+  file: await toFile(fs.createReadStream("report.pdf"), undefined, {
+    type: "application/pdf",
+  }),
+  expires_in_seconds: 86400,
+});
+console.log(`Expires at: ${temporary.expires_at}`);
+```
+
+`expires_at` is `null` for a file with no expiry. Use `client.files` with no beta header, as here: requests that send `files-api-2025-04-14` don't get this field back. A message that references an expired file fails. Expiry isn't a guaranteed-deletion control: before relying on it for data handling, read File expiration in `https://platform.claude.com/docs/en/build-with-claude/files.md`.
+
 ---
 
 ## Use a File in Messages
@@ -78,6 +94,13 @@ const files = await client.beta.files.list({
 for (const f of files.data) {
   console.log(`${f.id}: ${f.filename} (${f.size_bytes} bytes)`);
 }
+```
+
+### Get File Metadata
+
+```typescript
+const meta = await client.files.retrieveMetadata("file_011CNha8iCJcU1wXNR6q4V8w");
+console.log(meta.filename, meta.size_bytes);
 ```
 
 ### Delete a File

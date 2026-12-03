@@ -56,6 +56,20 @@ for message in runner:
 
 For async usage, use `@beta_async_tool` with `async def` functions.
 
+**In the runner, approval gates go inside the tool.** For human approval, use the manual loop below instead. `runner.append_messages()` and `runner.set_messages_params()` change what is sent next, but the runner still calls the function, so neither stops a call. Leaving the loop with `break` stops it, but the call stays pending: iterating again or `until_done()` runs it, so call `runner.close()` before you leave (`await` it on the async runner; `anthropic` 1.14.0 and later). Check first in the function itself:
+
+```python
+@beta_tool
+def send_email(to: str, body: str) -> str:
+    """Send an email."""
+    if not user_approved(to):
+        return "user declined"
+    deliver(to, body)
+    return "sent"
+```
+
+Calling `generate_tool_call_response()` and then `append_messages()` with its result runs the function twice.
+
 **Key benefits of the tool runner:**
 
 - No manual loop - the SDK handles calling tools and feeding results back
@@ -65,7 +79,7 @@ For async usage, use `@beta_async_tool` with `async def` functions.
 
 ### Server tools with the tool runner
 
-The runner's `tools` list accepts raw server-tool definitions (`web_search_20260209`, `web_fetch_20260209`, code execution) alongside decorated tools - pass the literal tool dict; server tools run on Anthropic's servers, so there is no function to implement.
+The runner's `tools` list accepts raw server-tool definitions (`web_search_20260318`, `web_fetch_20260318`, code execution) alongside decorated tools - pass the literal tool dict; server tools run on Anthropic's servers, so there is no function to implement.
 
 **`pause_turn`:** a long-running server-tool turn can stop with `stop_reason: "pause_turn"`. From `anthropic` 1.1.0 the runner sends a paused turn back by itself so the server continues it; each resume counts toward `max_iterations`, so a capped run can still end paused - check `stop_reason` on the message `runner.until_done()` returns (or the last one the loop yields). Earlier releases end the loop on a paused turn and return it as the final message, with no error; upgrade, or use the manual loop below, which handles `pause_turn` explicitly.
 
@@ -152,7 +166,7 @@ Conversion functions raise `UnsupportedMCPValueError` if an MCP value cannot be 
 
 ## Manual Agentic Loop
 
-Prefer the tool runner above to a manual loop. Drop to a manual loop only when you need control the runner does not expose (e.g., a custom transport, request shapes the SDK cannot build, or avoiding a beta dependency - the runner is beta). Human-in-the-loop approval does *not* require a manual loop - gate inside the tool function (return a "user declined" result) or inspect pending `tool_use` blocks in the `for message in runner:` body and call `runner.set_messages_params()`.
+For human-in-the-loop approval, custom logging or conditional execution, use the manual loop. If you stay on the runner, put the approval check inside the tool function and return a "user declined" result (see "In the runner, approval gates go inside the tool" above). For everything else, prefer the tool runner, and drop to a manual loop only when you need control the runner does not expose (e.g., a custom transport, request shapes the SDK cannot build, or avoiding a beta dependency - the runner is beta).
 
 If you do need a manual loop:
 
@@ -172,11 +186,12 @@ while True:
         messages=messages
     )
 
-    # If Claude is done (no more tool calls), break
-    if response.stop_reason == "end_turn":
+    # Run tools only on tool_use: any other stop can cut a tool call off
+    if response.stop_reason not in ("tool_use", "pause_turn"):
         break
 
     # Server-side tool hit iteration limit; append the paused turn and re-send to continue
+    # (once a response has a `container`, send its ID on every later request)
     if response.stop_reason == "pause_turn":
         messages.append({"role": "assistant", "content": response.content})
         continue
@@ -201,7 +216,7 @@ while True:
     messages.append({"role": "user", "content": tool_results})
 
 # Final response text
-final_text = next(b.text for b in response.content if b.type == "text")
+final_text = "".join(b.text for b in response.content if b.type == "text")
 ```
 
 ---
