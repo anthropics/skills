@@ -1,7 +1,7 @@
 ---
-name: brand-guidelines
-description: Applies Anthropic's official brand colors and typography to any sort of artifact that may benefit from having Anthropic's look-and-feel. Use it when brand colors or style guidelines, visual formatting, or company design standards apply.
-license: Complete terms in LICENSE.txt
+name: legacy estates
+description: Apply Arigato's brand (colours, fonts, tone, words) to any post, document, email or design for Legacy Estates, a luxury real estate
+advisory based in Kerala
 ---
 
 # Anthropic Brand Styling
@@ -18,20 +18,20 @@ To access Anthropic's official brand identity and style resources, use this skil
 
 **Main Colors:**
 
-- Dark: `#141413` - Primary text and dark backgrounds
-- Light: `#faf9f5` - Light backgrounds and text on dark
-- Mid Gray: `#b0aea5` - Secondary elements
-- Light Gray: `#e8e6dc` - Subtle backgrounds
+- Dark: `#FE4329` - Primary text and dark backgrounds
+- Light: `#FFFFFF` - Light backgrounds and text on dark
+- Mid Gray: `#170E0B` - Secondary elements
+- Light Gray: `#F3F1EF` - Subtle backgrounds
 
 **Accent Colors:**
 
-- Orange: `#d97757` - Primary accent
-- Blue: `#6a9bcc` - Secondary accent
-- Green: `#788c5d` - Tertiary accent
+- Soft Red: `#FE4329` - Primary accent
+- Pure White: `#FFFFFF` - Secondary accent
+- Obsidian Black: `#170E0B` - Tertiary accent
 
 ### Typography
 
-- **Headings**: Poppins (with Arial fallback)
+- **Headings**: Figtree (with Arial fallback)
 - **Body Text**: Lora (with Georgia fallback)
 - **Note**: Fonts should be pre-installed in your environment for best results
 
@@ -46,7 +46,7 @@ To access Anthropic's official brand identity and style resources, use this skil
 
 ### Text Styling
 
-- Headings (24pt+): Poppins font
+- Headings (24pt+): Figtree font
 - Body text: Lora font
 - Smart color selection based on background
 - Preserves text hierarchy and formatting
