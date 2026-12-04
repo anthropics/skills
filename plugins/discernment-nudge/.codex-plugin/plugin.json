@@ -1,0 +1,35 @@
+{
+  "name": "discernment-nudge",
+  "version": "1.0.0",
+  "description": "Appends two or three short follow-up questions after a substantive answer to help users check key facts, probe the reasoning, and notice missing context",
+  "author": {
+    "name": "Anthropic",
+    "url": "https://www.anthropic.com"
+  },
+  "homepage": "https://github.com/anthropics/skills",
+  "repository": "https://github.com/anthropics/skills",
+  "license": "Apache-2.0",
+  "keywords": [
+    "discernment",
+    "follow-up",
+    "reasoning",
+    "critical-thinking",
+    "agent-skills"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Discernment Nudge",
+    "shortDescription": "Follow-up questions that check facts and reasoning",
+    "longDescription": "After a substantive answer or actionable draft, appends two or three short follow-up questions so the user can check key facts, probe the reasoning, and notice missing context before acting.",
+    "category": "Coding",
+    "developerName": "Anthropic",
+    "websiteURL": "https://github.com/anthropics/skills",
+    "supportURL": "https://github.com/anthropics/skills/issues",
+    "logo": "./.codex-plugin/logo.png",
+    "defaultPrompt": [
+      "Answer and then nudge me to check your reasoning.",
+      "Draft a plan and add discernment follow-ups.",
+      "Give advice with questions that catch missing context."
+    ]
+  }
+}

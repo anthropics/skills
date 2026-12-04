@@ -28,27 +28,28 @@ Many skills in this repo are open source (Apache 2.0). We've also included the d
 - [./spec](./spec): The Agent Skills specification
 - [./template](./template): Skill template
 
+# Install from the marketplace
+
+The primary marketplace entry is [`.agents/plugins/marketplace.json`](.agents/plugins/marketplace.json). Add this repository as a marketplace, then install a plugin such as `document-skills@anthropic-agent-skills` or `example-skills@anthropic-agent-skills`.
+
+Claude Code and Codex can use the same plugins via their own manifests in this repo:
+
+```
+claude plugin marketplace add anthropics/skills
+claude plugin install document-skills@anthropic-agent-skills
+```
+
+```
+codex plugin marketplace add anthropics/skills
+codex plugin add document-skills@anthropic-agent-skills
+```
+
+After installing a plugin, mention the skill in conversation (for example: "Use the PDF skill to extract the form fields from `path/to/some-file.pdf`").
+
 # Try in Claude Code, Claude.ai, and the API
 
 ## Claude Code
-You can register this repository as a Claude Code Plugin marketplace by running the following command in Claude Code:
-```
-/plugin marketplace add anthropics/skills
-```
-
-Then, to install a specific set of skills:
-1. Select `Browse and install plugins`
-2. Select `anthropic-agent-skills`
-3. Select `document-skills` or `example-skills`
-4. Select `Install now`
-
-Alternatively, directly install either Plugin via:
-```
-/plugin install document-skills@anthropic-agent-skills
-/plugin install example-skills@anthropic-agent-skills
-```
-
-After installing the plugin, you can use the skill by just mentioning it. For instance, if you install the `document-skills` plugin from the marketplace, you can ask Claude Code to do something like: "Use the PDF skill to extract the form fields from `path/to/some-file.pdf`"
+You can also register this repository from Claude Code with `/plugin marketplace add anthropics/skills`, then browse and install plugins, or run `/plugin install document-skills@anthropic-agent-skills`.
 
 ## Claude.ai
 
