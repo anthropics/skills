@@ -144,18 +144,38 @@ def _needs_shim() -> bool:
 
 
 def _ensure_shim() -> Path:
-    if _SHIM_SO.exists():
+    if _is_valid_shim(_SHIM_SO):
         return _SHIM_SO
 
-    src = Path(tempfile.gettempdir()) / "lo_socket_shim.c"
-    src.write_text(_SHIM_SOURCE, encoding="utf-8")
-    subprocess.run(
-        ["gcc", "-shared", "-fPIC", "-o", str(_SHIM_SO), str(src), "-ldl"],
-        check=True,
-        capture_output=True,
-    )
-    src.unlink()
+    directory = _SHIM_SO.parent
+    with tempfile.TemporaryDirectory(prefix="lo_socket_shim_", dir=directory) as temporary_dir:
+        temporary_dir = Path(temporary_dir)
+        src = temporary_dir / "lo_socket_shim.c"
+        compiled = temporary_dir / "lo_socket_shim.so"
+        src.write_text(_SHIM_SOURCE, encoding="utf-8")
+        try:
+            subprocess.run(
+                ["gcc", "-shared", "-fPIC", "-o", str(compiled), str(src), "-ldl"],
+                check=True,
+                capture_output=True,
+            )
+        except FileNotFoundError as exc:
+            raise RuntimeError(
+                "gcc is required to build the LibreOffice socket shim used when AF_UNIX "
+                "sockets are blocked; install gcc or pre-build the shim"
+            ) from exc
+        os.replace(compiled, _SHIM_SO)
     return _SHIM_SO
+
+
+def _is_valid_shim(path: Path) -> bool:
+    try:
+        if path.stat().st_size <= 4:
+            return False
+        with path.open("rb") as shim:
+            return shim.read(4) == b"\x7fELF"
+    except OSError:
+        return False
 
 
 
