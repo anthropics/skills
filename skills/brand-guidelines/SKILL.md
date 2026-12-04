@@ -31,43 +31,38 @@ To access Anthropic's official brand identity and style resources, use this skil
 
 ### Typography
 
-- **Headings**: Poppins (with Arial fallback)
-- **Body Text**: Lora (with Georgia fallback)
-- **Note**: Fonts should be pre-installed in your environment for best results
+- **Headings**: Use Poppins. If it is unavailable, use Arial.
+- **Body text**: Use Lora. If it is unavailable, use Georgia.
+- For the closest match, install Poppins and Lora in the environment where the artifact will be rendered.
 
 ## Features
 
-### Smart Font Application
+### Font Guidance
 
-- Applies Poppins font to headings (24pt and larger)
-- Applies Lora font to body text
-- Automatically falls back to Arial/Georgia if custom fonts unavailable
-- Preserves readability across all systems
+- Use Poppins for headings 24pt and larger, and Lora for body text.
+- If either font is unavailable, use its fallback: Arial for headings and Georgia for body text.
+- Check the rendered artifact to ensure the typography remains readable.
 
 ### Text Styling
 
-- Headings (24pt+): Poppins font
-- Body text: Lora font
-- Smart color selection based on background
-- Preserves text hierarchy and formatting
+- Use Poppins for headings 24pt and larger and Lora for body text, with the fallbacks above when needed.
+- Choose text colors with sufficient contrast against their backgrounds.
+- Preserve the document's existing text hierarchy and formatting where possible.
 
 ### Shape and Accent Colors
 
-- Non-text shapes use accent colors
-- Cycles through orange, blue, and green accents
-- Maintains visual interest while staying on-brand
+- Use orange, blue, and green for non-text shapes and accents where appropriate.
+- Choose accents to support the content and maintain a consistent visual hierarchy.
 
 ## Technical Details
 
 ### Font Management
 
-- Uses system-installed Poppins and Lora fonts when available
-- Provides automatic fallback to Arial (headings) and Georgia (body)
-- No font installation required - works with existing system fonts
-- For best results, pre-install Poppins and Lora fonts in your environment
+- This skill provides styling guidance; it does not install fonts or apply formatting automatically.
+- Use system-installed Poppins and Lora fonts when available. Otherwise, use Arial for headings and Georgia for body text.
+- For the closest match to the brand typography, install Poppins and Lora in the environment where the artifact will be rendered.
 
 ### Color Application
 
-- Uses RGB color values for precise brand matching
-- Applied via python-pptx's RGBColor class
-- Maintains color fidelity across different systems
+- When editing a PowerPoint file with `python-pptx`, use its `RGBColor` class to set the brand colors listed above.
+- Check the rendered artifact because color appearance may vary across systems.
