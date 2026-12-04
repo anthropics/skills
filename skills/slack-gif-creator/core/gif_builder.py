@@ -76,7 +76,8 @@ class GIFBuilder:
             # Sample frames to build palette
             sample_size = min(5, len(self.frames))
             sample_indices = [
-                int(i * len(self.frames) / sample_size) for i in range(sample_size)
+                int(i * (len(self.frames) - 1) / (sample_size - 1))
+                for i in range(sample_size)
             ]
             sample_frames = [self.frames[i] for i in sample_indices]
 
