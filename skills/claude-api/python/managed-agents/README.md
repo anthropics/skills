@@ -140,7 +140,7 @@ client.beta.sessions.events.send(
 )
 ```
 
-> Tip: **Stream-first:** Open the stream *before* (or concurrently with) sending the message. The stream only delivers events that occur after it opens - stream-after-send means early events arrive buffered in one batch. See [Steering Patterns](../../shared/managed-agents-events.md#steering-patterns).
+> Tip: **Stream-first:** Open the stream *before* sending the message. The stream only delivers events that occur after it opens. See [Steering Patterns](../../shared/managed-agents-events.md#steering-patterns).
 
 ---
 
@@ -340,7 +340,7 @@ for f in files.data:
     print(f.filename, f.size_bytes)
     # Download each file and save to disk
     file_content = client.beta.files.download(f.id)
-    file_content.write_to_file(f.filename)
+    file_content.write_to_file(f.id)  # not f.filename: the agent chose it, so it could be a path
 ```
 
 > Tip: There's a brief indexing lag (~1-3s) between `session.status_idle` and output files appearing in `files.list`. Retry once or twice if the list is empty.

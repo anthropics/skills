@@ -7,8 +7,8 @@ The Files API is out of beta. In current SDKs `client.beta.files` has breaking s
 ## Key Facts
 
 - Maximum file size: 500 MB
-- Total storage: 100 GB per organization
-- Files persist until deleted
+- Total storage: 1 TB per organization
+- Files persist until deleted or until their optional expiry
 - File operations (upload, list, delete) are free; content used in messages is billed as input tokens
 - Not available on Amazon Bedrock or Google Vertex AI
 
@@ -31,6 +31,20 @@ uploaded = client.beta.files.upload(
 print(f"File ID: {uploaded.id}")
 print(f"Size: {uploaded.size_bytes} bytes")
 ```
+
+### Set an Expiry
+
+`expires_in_seconds` sets when a file expires: a whole number of seconds from 3,600 (1 hour) to 7,776,000 (90 days), counted from the upload. It can't be changed later.
+
+```python
+temporary = client.files.upload(
+    file=Path("report.pdf"),
+    expires_in_seconds=86400,
+)
+print(f"Expires at: {temporary.expires_at}")
+```
+
+`expires_at` is `None` for a file with no expiry. Use `client.files` with no beta header, as here: requests that send `files-api-2025-04-14` don't get this field back. A message that references an expired file fails. Expiry isn't a guaranteed-deletion control: before relying on it for data handling, read File expiration in `https://platform.claude.com/docs/en/build-with-claude/files.md`.
 
 ---
 
@@ -120,6 +134,8 @@ Only files created by the code execution tool or skills can be downloaded (not u
 file_content = client.beta.files.download("file_011CNha8iCJcU1wXNR6q4V8w")
 file_content.write_to_file("output.txt")
 ```
+
+To read it in memory instead: `file_content.read()` for bytes, `file_content.text()` for text (both are methods).
 
 ---
 

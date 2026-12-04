@@ -145,6 +145,12 @@ async function loadCases() {
  * Run the app on one input. Return everything the grader and the report need.
  * `ctx.model` and `ctx.variant` are the CLI args; use them to pick the model
  * and (for hillclimb) the harness/prompt under test.
+ * Rate limits, overloads and 5xx errors are retried based on the thrown
+ * error's `status` or API error `type`, never its message. If your app throws
+ * plain Errors (e.g. from a subprocess), set `transient = true` on the ones
+ * to retry. The same goes for gradeCase. Don't set it once a model call has
+ * been billed (e.g. the judge replied but its output didn't parse): a retried
+ * error's usage is dropped, so that spend would go uncounted.
  */
 async function runCase(input, ctx) {
   // const res = await client.messages.create({ model: ctx.model, ... });
@@ -293,8 +299,12 @@ async function withBackoff(fn, retry, deadline = Infinity, tries = 5) {
     }
     try { return await fn(); } catch (e) {
       const status = e?.status ?? e?.response?.status;
-      const transient = status === 429 || status === 529 || (status >= 500 && status < 600)
-        || /overloaded|rate.?limit/i.test(String(e?.message ?? ''));
+      // An error event in a stream has no useful status, so read its type. Never match the message.
+      // Check every level: a raw API error body has type 'error' outside the real type.
+      const types = [e?.type, e?.error?.type, e?.error?.error?.type];
+      const transient = e?.transient === true
+        || status === 429 || status === 529 || (status >= 500 && status < 600)
+        || ['rate_limit_error', 'overloaded_error', 'api_error', 'timeout_error'].some(t => types.includes(t));
       if (!transient || attempt >= tries - 1) throw e;
       const delay = Math.min(60_000, 1000 * 2 ** attempt) * (0.5 + Math.random());
       // Never start a retry that would outlive the case's wall-clock ceiling - 

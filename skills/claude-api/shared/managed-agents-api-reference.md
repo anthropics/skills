@@ -188,7 +188,7 @@ Individual text documents inside a store (<= 100KB each). `create` creates at a 
 | `GET`    | `/v1/memory_stores/{memory_store_id}/memories`                    | ListMemories   | Returns `Memory \| MemoryPrefix`; filter by `path_prefix`, `depth` |
 | `POST`   | `/v1/memory_stores/{memory_store_id}/memories`                    | CreateMemory   | Create at `path` (SDK: `memories.create`); `409 memory_path_conflict_error` if occupied |
 | `GET`    | `/v1/memory_stores/{memory_store_id}/memories/{memory_id}`        | GetMemory      | Read one memory (defaults to `view="full"`) |
-| `PATCH`  | `/v1/memory_stores/{memory_store_id}/memories/{memory_id}`        | UpdateMemory   | Change `content`, `path`, or both by ID; optional `precondition` |
+| `POST`   | `/v1/memory_stores/{memory_store_id}/memories/{memory_id}`        | UpdateMemory   | Change `content`, `path`, or both by ID; optional `precondition` |
 | `DELETE` | `/v1/memory_stores/{memory_store_id}/memories/{memory_id}`        | DeleteMemory   | Delete (optional `expected_content_sha256`) |
 
 ## Memory Versions
@@ -423,13 +423,13 @@ Include the `request_id` when reporting issues to Anthropic - it lets us trace t
 | 401 | `authentication_error` | Invalid or missing API key |
 | 403 | `permission_error` | The API key doesn't have permission for this operation |
 | 404 | `not_found_error` | The requested resource doesn't exist |
-| 409 | `invalid_request_error` | The request conflicts with the resource's current state (e.g., sending to an archived session) |
+| 409 | `conflict_error` | The request conflicts with the resource's current state (e.g., updating an agent with a stale `version`) |
 | 413 | `request_too_large` | The request body exceeds the maximum allowed size |
 | 429 | `rate_limit_error` | Too many requests - check rate limit headers for retry timing |
 | 500 | `api_error` | An internal server error occurred |
 | 529 | `overloaded_error` | The service is temporarily overloaded - retry with backoff |
 
-Note that `409 Conflict` carries `error.type: "invalid_request_error"` (there is no separate `conflict_error` type); inspect both the HTTP status and the `message` to distinguish conflicts from other invalid requests.
+Detect a conflict by HTTP status 409, never by `message`, whose text can change.
 
 ---
 

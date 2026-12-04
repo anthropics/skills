@@ -1,6 +1,6 @@
 # Admin API (Organization Management)
 
-Read this file when the user wants to manage their Anthropic organization programmatically: members and roles, invites, workspaces and workspace members, API keys, rate limit reports, usage and cost reports, service accounts, workload identity federation (WIF), or customer-managed encryption keys (CMEK).
+Read this file when the user wants to manage their Anthropic organization programmatically: members and roles, invites, workspaces and workspace members, API keys, rate limit reports, usage and cost reports, service accounts, workload identity federation (WIF), or customer-managed encryption keys (CMEK). It also covers user profiles for end customers, which are a separate API (see User Profiles).
 
 The Admin API lives under `https://api.anthropic.com/v1/organizations/*`. It manages the organization itself - it does not send messages. As of **August 26, 2026** it is available in all seven SDKs (Python, TypeScript, C#, Go, Java, PHP, Ruby) under `client.beta.organization`, and in the `ant` CLI under `ant beta:organization`. Current SDK releases also have endpoints for Claude Enterprise organizations: the Claude Enterprise Analytics API (`.analytics`), RBAC groups and roles (`.rbac_groups`, `.rbac_roles`) and spend limits (`.spend_limits`). Claude Enterprise organizations call them with a scoped key that the primary owner creates in claude.ai with the matching scopes (custom-role reads use `read:members`), not an `sk-ant-admin` key. An early-access preview lets some Console organizations use their admin credential here instead, to set, read, list and delete spend limits on their organization and workspaces. The Usage and Cost Analytics API (`.analytics.usage`, `.analytics.cost`), which is separate from the Claude Enterprise Analytics API though it shares the `.analytics` accessor, serves Console and Claude Enterprise organizations alike: see Usage and Cost Analytics below. The Admin API's older usage and cost reports (`GET /v1/organizations/usage_report/messages`, `GET /v1/organizations/cost_report`) are legacy but still supported, and are **not** in the SDKs - call those with raw HTTP.
 
@@ -201,6 +201,30 @@ These roles apply to Claude Console organizations. Claude Enterprise organizatio
 - **Claude Platform on AWS:** only the workspace, CMEK external-key, telemetry destination and usage and cost analytics endpoints work. Requests go through Amazon's gateway, signed with the user's AWS credentials (`shared/claude-platform-on-aws.md`; for destinations, `shared/opentelemetry.md`); Admin API keys and OAuth tokens don't work there. There is no external-key validate endpoint: a key is validated when it's attached to a workspace. Keys can also be registered and attached in the Claude Console. Members, workspace members, invites, API keys, rate-limit reports and the legacy usage and cost reports are unavailable.
 - **Claude Models on Google Cloud (Anthropic managed):** most of these endpoints are not offered, and Admin API keys don't work there. The usage and cost analytics endpoints and the legacy usage report (`GET /v1/organizations/usage_report/messages`) go through the organization-level base URL (this platform's docs page in `shared/live-sources.md`) with Google Cloud credentials and `roles/claude.admin`, the only predefined role that grants their permissions. There is no legacy cost report. Register, verify and attach CMEK keys in the Claude Console, and manage workspaces there too.
 - **Claude Enterprise (claude.ai orgs):** members and invites, usage and cost analytics, plus Enterprise-only endpoints (groups and group members, read and write; custom-role reads; spend limits; the Claude Enterprise Analytics API), all called with the scoped claude.ai key described at the top of this file. Current SDK releases have them under `client.beta.organization`.
+
+## User Profiles (End-Customer Attribution)
+
+On the Claude API, the `/v1/user_profiles` endpoints take a normal API key, not an Admin API key. If the code serves end customers (a platform, a gateway, or resold API access), register each one once and attribute its requests, so a safety enforcement action can apply to that customer instead of the whole organization. `POST /v1/user_profiles` returns a `uprof_` ID: store it on your customer record, because the call isn't idempotent. Send the ID as the `anthropic-user-profile-id` header on every request for that customer (on Amazon Bedrock, as a top-level `user_profile_id` body field instead, and only on the models and endpoints that take it: elsewhere it can return a 400); the SDKs and the CLI have a `user_profile_id` argument for this, in each SDK's casing. A company that is your customer gets one profile, not one for each person there. Set `access_type: "passthrough"` for a customer that buys API access from you; leave it out (the default is `application`) for a customer that uses your product. Requests with no profile count as your own usage.
+
+Amazon Bedrock, Vertex AI and Microsoft Foundry don't have these endpoints. Create the profiles in a Claude API organization. Before you send an ID, link your AWS account, Google Cloud project or the organization that holds your Foundry resource to it (on Foundry, only deployments hosted on Anthropic). On Bedrock and Vertex AI a successful response doesn't confirm that the ID matches a profile. Steps, and which Bedrock models and endpoints take the ID: `https://platform.claude.com/docs/en/manage-claude/user-profiles/platforms.md`.
+
+```python
+profile = client.user_profiles.create(  # TypeScript: client.userProfiles.create
+    name="Example Corp",
+    access_type="passthrough",
+    external_user_details={"reference_id": "cust-123"},
+)
+message = client.messages.create(
+    model="claude-opus-5-5",
+    max_tokens=16000,
+    messages=[{"role": "user", "content": "Hello"}],
+    user_profile_id=profile.id,
+)
+```
+
+Full guide: `https://platform.claude.com/docs/en/manage-claude/user-profiles/attribute-requests.md`
+
+---
 
 ## Live Docs
 

@@ -20,6 +20,8 @@ client = Anthropic::Client.new
 client = Anthropic::Client.new(api_key: "your-api-key")
 ```
 
+A key that isn't scoped to one workspace must name one: pass `workspace_id: "wrkspc_..."` on each `create`.
+
 ---
 
 ## Basic Message Request
