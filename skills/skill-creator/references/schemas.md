@@ -343,7 +343,7 @@ Output from blind comparator. Located at `<grading-dir>/comparison-N.json`.
       },
       "content_score": 2.7,
       "structure_score": 2.7,
-      "overall_score": 5.4
+      "overall_score": 5.3
     }
   },
   "output_quality": {
@@ -353,7 +353,7 @@ Output from blind comparator. Located at `<grading-dir>/comparison-N.json`.
       "weaknesses": ["Minor style inconsistency in header"]
     },
     "B": {
-      "score": 5,
+      "score": 5.3,
       "strengths": ["Readable output", "Correct basic structure"],
       "weaknesses": ["Missing date field", "Formatting inconsistencies", "Partial data extraction"]
     }
