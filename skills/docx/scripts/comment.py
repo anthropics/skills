@@ -23,6 +23,7 @@ After running, add markers to word/document.xml so the comment is visible:
 """
 
 import argparse
+import posixpath
 import random
 import shutil
 import sys
@@ -175,41 +176,41 @@ _COMMENT_OVERRIDES = [
 ]
 
 
-def _ensure_comment_relationships(unpacked_dir: Path) -> None:
+def _ensure_comment_relationships(
+    unpacked_dir: Path, comments_part: str = "word/comments.xml"
+) -> None:
     rels_path = unpacked_dir / "word" / "_rels" / "document.xml.rels"
     if not rels_path.exists():
         return
     dom = defusedxml.minidom.parseString(rels_path.read_text(encoding="utf-8"))
     root = dom.documentElement
     comment_types = {rel_type for rel_type, _ in _COMMENT_RELS}
-    existing = set()
-    for rel in dom.getElementsByTagName("Relationship"):
-        if rel.getAttribute("Type") not in comment_types:
-            continue
-        part = opc_target(
-            rel.getAttribute("Target"),
-            "word/document.xml",
-            rel.getAttribute("TargetMode"),
-        )
-        if part is not None:
-            existing.add(part)
+    existing_types = {
+        rel.getAttribute("Type")
+        for rel in dom.getElementsByTagName("Relationship")
+        if rel.getAttribute("Type") in comment_types
+    }
     next_rid = _get_next_rid(rels_path)
     changed = False
     for rel_type, target in _COMMENT_RELS:
-        if opc_target(target, "word/document.xml") in existing:
+        if rel_type in existing_types:
             continue
+        if rel_type == _COMMENT_RELS[0][0]:
+            target = posixpath.relpath(comments_part, "word")
         rel = dom.createElement("Relationship")
         rel.setAttribute("Id", f"rId{next_rid}")
         rel.setAttribute("Type", rel_type)
         rel.setAttribute("Target", target)
-        root.appendChild(rel)  
+        root.appendChild(rel)
         next_rid += 1
         changed = True
     if changed:
         rels_path.write_bytes(dom.toxml(encoding="UTF-8"))
 
 
-def _ensure_comment_content_types(unpacked_dir: Path) -> None:
+def _ensure_comment_content_types(
+    unpacked_dir: Path, comments_part: str = "word/comments.xml"
+) -> None:
     ct_path = unpacked_dir / "[Content_Types].xml"
     if not ct_path.exists():
         return
@@ -220,13 +221,15 @@ def _ensure_comment_content_types(unpacked_dir: Path) -> None:
         for o in dom.getElementsByTagName("Override")
     }
     changed = False
-    for part_name, content_type in _COMMENT_OVERRIDES:
+    for index, (part_name, content_type) in enumerate(_COMMENT_OVERRIDES):
+        if index == 0:
+            part_name = "/" + comments_part.lstrip("/")
         if part_name in existing:
             continue
         override = dom.createElement("Override")
         override.setAttribute("PartName", part_name)
         override.setAttribute("ContentType", content_type)
-        root.appendChild(override)  
+        root.appendChild(override)
         changed = True
     if changed:
         ct_path.write_bytes(dom.toxml(encoding="UTF-8"))
@@ -250,7 +253,30 @@ def add_comment(
     if not word.exists():
         raise FileNotFoundError(f"{word} not found (not an unpacked .docx?)")
 
+    rels_path = word / "_rels" / "document.xml.rels"
     comments = word / "comments.xml"
+
+    if rels_path.exists():
+        rels_dom = defusedxml.minidom.parseString(
+            rels_path.read_text(encoding="utf-8")
+        )
+        comments_type = _COMMENT_RELS[0][0]
+        comment_rels = [
+            rel for rel in rels_dom.getElementsByTagName("Relationship")
+            if rel.getAttribute("Type") == comments_type
+        ]
+        if len(comment_rels) > 1:
+            raise ValueError("multiple comments relationships found")
+        if comment_rels:
+            part = opc_target(
+                comment_rels[0].getAttribute("Target"),
+                "word/document.xml",
+                comment_rels[0].getAttribute("TargetMode"),
+            )
+            if part is None:
+                raise ValueError("invalid comments relationship target")
+            comments = unpacked_dir / part
+
     if comment_id is None:
         comment_id = _next_comment_id(comments)
 
@@ -265,8 +291,9 @@ def add_comment(
 
     if not comments.exists():
         shutil.copy(TEMPLATE_DIR / "comments.xml", comments)
-    _ensure_comment_relationships(unpacked_dir)
-    _ensure_comment_content_types(unpacked_dir)
+    comments_part = comments.relative_to(unpacked_dir).as_posix()
+    _ensure_comment_relationships(unpacked_dir, comments_part)
+    _ensure_comment_content_types(unpacked_dir, comments_part)
     _append_xml(
         comments,
         "w:comments",
