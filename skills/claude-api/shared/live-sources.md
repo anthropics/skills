@@ -7,6 +7,10 @@ This file lists the URLs of the current docs on platform.claude.com and of the S
 - The recommended way is the Claude Platform docs MCP server. If its tools `search_docs` and `get_doc` are available in this session, use them; it also has `get_navigation` and `get_api_endpoint`. A tool is this server's only if its server's name contains `claude-platform`; in Claude Code the full name starts with `mcp__` and that server name, such as `mcp__claude-platform-docs__search_docs`. A `search_docs` tool of any other server is not this server's.
 - If the docs MCP server's tools are not available, or a call to one of them fails, use a web fetch tool or `curl` (docs URLs ending in `.md` return Markdown). Try the fetch rather than assuming it's blocked.
 
+## Fallback Strategy
+
+If direct WebFetch to any URL fails or returns a fetch/permission error, constrain search queries explicitly to official Anthropic documentation domains (`site:platform.claude.com`, `site:docs.anthropic.com`, or `site:code.claude.com`) to ensure responses are sourced from verified documentation rather than unverified third-party blogs.
+
 ## Claude API Documentation URLs
 
 ### Models & Pricing
