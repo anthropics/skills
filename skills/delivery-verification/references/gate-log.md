@@ -70,7 +70,14 @@ and equal `ts` is ordered by line: a reader must not re-sort a file. Writers emi
 exactly the fields below; readers ignore unknown keys. Day files are write-date
 buckets, not a sort key; a reader that needs a window reads every day file and
 filters on `ts`. A non-empty line that does not parse still proves a writer ran:
-count it as skipped and as a sibling. There is no Stop identifier, so the log
+count it as skipped and as a sibling. A line that parses but whose `ts` is
+missing or not `YYYY-MM-DDTHH:MM:SSZ` is a `no_ts` record: count it per gate,
+print the count, and exclude it from the windowed counts. It cannot be placed in
+a window, but it still proves a writer ran: it counts as history (a gate with
+only `no_ts` records is not `missing`) and, like a skipped line, as a sibling,
+but not as a record in the window. It cannot supply a block time: a gate whose
+only blocks are `no_ts` prints `no_ts` for `last_block_ever` (Rates). Writers
+must not emit `no_ts` records. There is no Stop identifier, so the log
 cannot prove that every gate wrote for a given Stop; absence is detected per gate
 over a window, not per Stop.
 
@@ -104,7 +111,8 @@ A window is a half-open UTC date range `[start, end)`, written as two
 `YYYY-MM-DD` dates; the record's `ts` date must fall in it. The default is the
 last seven complete UTC days. A report prints the window, so two reports are
 comparable only when their windows match. Count `allows`, `warns`, and `blocks`
-in that gate's records whose `ts` falls inside the window. The absence verdicts
+in that gate's records whose `ts` falls inside the window; a `no_ts` record
+has no place in a window and is not counted. The absence verdicts
 below also describe the window but decide with the whole log: a gate that never
 wrote and a gate that stopped writing differ only outside it, so a report reads
 every day file.
@@ -162,27 +170,42 @@ counts as a sibling.
 window, warns kept in the denominator because they did not block. A report must
 print the window, the evaluation count, the allow count, the warn count, the
 last block time in the window, the last block time in the whole log, the skipped
-line count, and the rate beside them. Both block-time fields print `none` when
-no matching block exists. For example:
+line count, the `no_ts` record count, and the rate or `one-sided` beside them.
+Both block-time fields print `none` when no matching block exists. When a gate's
+only blocks are `no_ts` records, `last_block_ever` prints `no_ts` instead of
+`none`, and `last_block_window` is `none`, because a `no_ts` block cannot be
+placed in a window. If a gate has both timed and `no_ts` blocks,
+`last_block_ever` prints the latest timed block and the `no_ts` count shows that
+untimed blocks also exist. For example, a measured gate and a gate whose only
+blocks lost their timestamp:
 
 ```
-gate=learning-capture window=2026-10-24..2026-10-31 n=41 allows=38 warns=2 last_block_window=2026-10-29T08:11:02Z last_block_ever=2026-10-29T08:11:02Z skipped=0 block_rate=0.024
+gate=learning-capture window=2026-10-24..2026-10-31 n=41 allows=38 warns=2 last_block_window=2026-10-29T08:11:02Z last_block_ever=2026-10-29T08:11:02Z skipped=0 no_ts=0 block_rate=0.024 verdict=measured
+gate=write-guard window=2026-11-01..2026-11-08 n=21 allows=21 warns=0 last_block_window=none last_block_ever=no_ts skipped=0 no_ts=3 block_rate=one-sided verdict=satisfied
 ```
+
+`block_rate` is printed only for `measured` and `warned`. `satisfied` and
+`dead` print `one-sided` instead of a number at any `n`: `0.0` or `1.0` is what
+a one-sided log prints by construction, and a number there describes the logger,
+not the gate. This is a window statement, like the four window verdicts above,
+not a whole-log claim that the gate only ever produced one outcome. `warned`
+keeps its rate because a warn proves the condition fired, so `blocks=0` is a
+decision and not an untested predicate.
 
 Round the rate to three decimals. Print `null` below 20 evaluations: one event
 can move the ratio by 0.05 or more there, so the number would describe the
-sample, and `0.0` or `1.0` is what a one-sided log prints too. A gate is
-evaluated once per turn, so 20 evaluations is about 20 non-forced turns that
-produced a record for this gate; interrupted turns, Stops where the hook never
-ran, crashed gates, and failed writes contribute no record. A Stop in which one
-gate crashes is partially evaluated and the other gates still write. A single
-day is `null` unless the gate ran at least 20 times that day. Print
-`insufficient (n=k)` beside a rate-bearing verdict below 20, so a one-record
-`dead` or `satisfied` is not read as a health claim; absence verdicts carry no
-rate label.
+sample. A gate is evaluated once per turn, so 20 evaluations is about 20
+non-forced turns that produced a record for this gate; interrupted turns, Stops
+where the hook never ran, crashed gates, and failed writes contribute no record.
+A Stop in which one gate crashes is partially evaluated and the other gates
+still write. A single day is `null` unless the gate ran at least 20 times that
+day. Print `insufficient (n=k)` beside a rate-bearing verdict below 20, so a
+small sample is not read as a health claim; `one-sided` and the absence verdicts
+carry no rate label.
 
 Logs written before this contract have no allow rows; every gate with only block
-rows reads `dead`. Report the cutover date and do not compare rates across it.
+rows reads `dead` and prints `one-sided`, not a rate. Report the cutover date
+and do not compare rates across it.
 
 This contract was written against Claude Code Stop hook behavior as of 2026-10;
 re-check it if the harness changes.
