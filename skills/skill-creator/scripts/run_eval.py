@@ -32,6 +32,32 @@ def find_project_root() -> Path:
     return current
 
 
+def build_eval_settings(user_settings_path: Path | None = None) -> dict:
+    """Build isolated Claude CLI settings for nested trigger-eval runs.
+
+    Disables user hooks (preventing SessionStart/other hooks from failing or
+    skewing runs) and disables any user-enabled plugins so an installed plugin
+    cannot shadow the synthetic command file under test.
+    """
+    settings: dict = {"disableAllHooks": True}
+    path = user_settings_path or (Path.home() / ".claude" / "settings.json")
+    try:
+        if path.is_file():
+            user_settings = json.loads(path.read_text(encoding="utf-8"))
+            enabled_plugins = user_settings.get("enabledPlugins")
+            if isinstance(enabled_plugins, dict):
+                disabled_plugins = {
+                    plugin_id: False
+                    for plugin_id, enabled in enabled_plugins.items()
+                    if enabled
+                }
+                if disabled_plugins:
+                    settings["enabledPlugins"] = disabled_plugins
+    except (OSError, json.JSONDecodeError, AttributeError):
+        pass
+    return settings
+
+
 def run_single_query(
     query: str,
     skill_name: str,
@@ -67,12 +93,14 @@ def run_single_query(
         )
         command_file.write_text(command_content)
 
+        eval_settings = build_eval_settings()
         cmd = [
             "claude",
             "-p", query,
             "--output-format", "stream-json",
             "--verbose",
             "--include-partial-messages",
+            "--settings", json.dumps(eval_settings, separators=(",", ":")),
         ]
         if model:
             cmd.extend(["--model", model])
