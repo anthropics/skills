@@ -23,13 +23,6 @@ else
   echo "✅ Using Vite $VITE_VERSION (Node 18 compatible)"
 fi
 
-# Detect OS and set sed syntax
-if [[ "$OSTYPE" == "darwin"* ]]; then
-  SED_INPLACE="sed -i ''"
-else
-  SED_INPLACE="sed -i"
-fi
-
 # Check if pnpm is installed
 if ! command -v pnpm &> /dev/null; then
   echo "📦 pnpm not found. Installing pnpm..."
@@ -38,7 +31,7 @@ fi
 
 # Check if project name is provided
 if [ -z "$1" ]; then
-  echo "❌ Usage: ./create-react-shadcn-complete.sh <project-name>"
+  echo "❌ Usage: ./init-artifact.sh <project-name>"
   exit 1
 fi
 
@@ -62,8 +55,14 @@ pnpm create vite "$PROJECT_NAME" --template react-ts
 cd "$PROJECT_NAME"
 
 echo "🧹 Cleaning up Vite template..."
-$SED_INPLACE '/<link rel="icon".*vite\.svg/d' index.html
-$SED_INPLACE 's/<title>.*<\/title>/<title>'"$PROJECT_NAME"'<\/title>/' index.html
+node -e '
+const fs = require("fs");
+const title = process.argv[1].replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const html = fs.readFileSync("index.html", "utf8")
+  .replace(/^.*<link rel="icon".*vite\.svg.*\n/gm, "")
+  .replace(/<title>.*<\/title>/, () => `<title>${title}</title>`);
+fs.writeFileSync("index.html", html);
+' "$PROJECT_NAME"
 
 echo "📦 Installing base dependencies..."
 pnpm install
