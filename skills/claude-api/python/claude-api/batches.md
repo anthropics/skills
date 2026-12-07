@@ -79,7 +79,8 @@ for result in client.messages.batches.results(message_batch.id):
             text = next((b.text for b in msg.content if b.type == "text"), "")
             print(f"[{result.custom_id}] {text[:100]}")
         case "errored":
-            if result.result.error.type == "invalid_request":
+            api_error = result.result.error.error
+            if api_error.type == "invalid_request_error":
                 print(f"[{result.custom_id}] Validation error - fix request and retry")
             else:
                 print(f"[{result.custom_id}] Server error - safe to retry")

@@ -193,7 +193,7 @@ See `shared/managed-agents-api-reference.md` -> Memory Stores / Memories / Memor
 POST   /v1/memory_stores
 POST   /v1/memory_stores/{memory_store_id}/archive
 GET    /v1/memory_stores/{memory_store_id}/memories
-PATCH  /v1/memory_stores/{memory_store_id}/memories/{memory_id}
+POST   /v1/memory_stores/{memory_store_id}/memories/{memory_id}
 GET    /v1/memory_stores/{memory_store_id}/memory_versions
 POST   /v1/memory_stores/{memory_store_id}/memory_versions/{version_id}/redact
 ```
