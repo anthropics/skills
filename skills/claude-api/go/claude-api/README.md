@@ -8,6 +8,8 @@
 go get github.com/anthropics/anthropic-sdk-go/v2
 ```
 
+Other task pages: `batches.md` has message batches. `tool-use.md` has code execution results and generated files, Agent Skills, container reuse, programmatic tool calling, input examples and the MCP connector.
+
 ## Client Initialization
 
 ```go
@@ -23,6 +25,9 @@ client := anthropic.NewClient()
 client := anthropic.NewClient(
     option.WithAPIKey("your-api-key"),
 )
+
+// Key not scoped to one workspace
+client := anthropic.NewClient(option.WithHeader("anthropic-workspace-id", "wrkspc_..."))
 ```
 
 ---
@@ -120,6 +125,13 @@ For 1-hour TTL: `anthropic.CacheControlEphemeralParam{TTL: anthropic.CacheContro
 
 Verify hits via `resp.Usage.CacheCreationInputTokens` / `resp.Usage.CacheReadInputTokens`.
 
+**Cache diagnostics:** send `Diagnostics` on every turn. `DiagnosticsParam{}` sends nothing, so the first turn needs an explicit null:
+
+```go
+Diagnostics: anthropic.DiagnosticsParam{PreviousMessageID: param.Null[string]()},          // first turn; param is .../v2/packages/param
+Diagnostics: anthropic.DiagnosticsParam{PreviousMessageID: anthropic.String(previous.ID)}, // later turns
+```
+
 ---
 
 ## Stop Details
@@ -133,7 +145,7 @@ if resp.StopReason == anthropic.StopReasonRefusal {
 }
 ```
 
-**Refusal fallbacks (Claude Fable 5.2) - opt in by default.** Fallbacks are opt-in: without them a refused request simply stops. In `claude-fable-5-2` code, include `Fallbacks: anthropic.BetaFallbacksParamUnion{OfBetaFallbackArray: []anthropic.BetaFallbackParam{{Model: anthropic.ModelClaudeOpus4_8}}}` plus the `anthropic.AnthropicBetaServerSideFallback2026_07_01` beta on `client.Beta.Messages.New` by default - a policy decline is re-served by the fallback model inside the same call. Not available on Amazon Bedrock, Vertex AI, or Microsoft Foundry - register the client-side middleware there: `option.WithMiddleware(betafallback.BetaRefusalFallbackMiddleware(...))` from `lib/betafallback`, with per-conversation state via `betafallback.WithBetaFallbackState(&betafallback.BetaFallbackState{})`. Full semantics (billing, sticky routing, streaming) and a runnable example: `shared/model-migration.md` -> Migrating to Claude Fable 5.1 -> `refusal` stop reason, and the Go SDK repo's `examples/` (fetch it from `shared/live-sources.md`).
+**Refusal fallbacks (Claude Fable 5.2) - opt in by default.** Fallbacks are opt-in: without them a refused request simply stops. In `claude-fable-5-2` code, include `Fallbacks: anthropic.BetaFallbacksParamUnion{OfBetaFallbackArray: []anthropic.BetaFallbackParam{{Model: anthropic.ModelClaudeOpus4_8}}}` plus the `anthropic.AnthropicBetaServerSideFallback2026_07_01` beta on `client.Beta.Messages.New` by default - a policy decline is re-served by the fallback model inside the same call. Documented only for the Claude API and Claude Models on Google Cloud (Anthropic managed). Elsewhere, register the client-side middleware: `option.WithMiddleware(betafallback.BetaRefusalFallbackMiddleware(...))` from `lib/betafallback`, with per-conversation state via `betafallback.WithBetaFallbackState(&betafallback.BetaFallbackState{})`. Full semantics (billing, sticky routing, streaming) and a runnable example: `shared/model-migration.md` -> Migrating to Claude Fable 5.1 -> `refusal` stop reason, and the Go SDK repo's `examples/` (fetch it from `shared/live-sources.md`).
 
 ---
 
@@ -188,3 +200,35 @@ for _, block := range resp.Content {
 ```
 
 Other edit types: `BetaClearToolUses20250919EditParam`, `BetaClearThinking20251015EditParam` - these need `Betas: []anthropic.AnthropicBeta{"context-management-2025-06-27"}`, not `compact-2026-01-12`.
+
+**Clearing old tool results** (beta `anthropic.AnthropicBetaContextManagement2025_06_27`). `Keep` and `ClearAtLeast` are plain structs; `Trigger` is a union:
+
+```go
+ContextManagement: anthropic.BetaContextManagementConfigParam{
+    Edits: []anthropic.BetaContextManagementConfigEditUnionParam{
+        {OfClearToolUses20250919: &anthropic.BetaClearToolUses20250919EditParam{
+            Trigger:      anthropic.BetaClearToolUses20250919EditTriggerUnionParam{OfInputTokens: &anthropic.BetaInputTokensTriggerParam{Value: 30000}},
+            Keep:         anthropic.BetaToolUsesKeepParam{Value: 3},
+            ClearAtLeast: anthropic.BetaInputTokensClearAtLeastParam{Value: 5000},
+        }},
+    },
+},
+```
+
+---
+
+## Search Results (RAG with Citations)
+
+Pass your own retrieved text as `search_result` blocks, in a user message or inside a tool result. Cited text comes back on each `TextBlock`'s `Citations`.
+
+```go
+anthropic.NewUserMessage(
+    anthropic.ContentBlockParamUnion{OfSearchResult: &anthropic.SearchResultBlockParam{
+        Source:    "https://docs.example.com/auth",
+        Title:     "Authentication",
+        Content:   []anthropic.TextBlockParam{{Text: "Send the API key in the Authorization header."}},
+        Citations: anthropic.CitationsConfigParam{Enabled: anthropic.Bool(true)},
+    }},
+    anthropic.NewTextBlock("How do I authenticate?"),
+)
+```
