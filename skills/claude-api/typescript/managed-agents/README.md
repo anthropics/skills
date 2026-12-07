@@ -150,7 +150,7 @@ await client.beta.sessions.events.send(
 );
 ```
 
-> Tip: **Stream-first:** Open the stream *before* (or concurrently with) sending the message. The stream only delivers events that occur after it opens - stream-after-send means early events arrive buffered in one batch. See [Steering Patterns](../../shared/managed-agents-events.md#steering-patterns).
+> Tip: **Stream-first:** Open the stream *before* sending the message. The stream only delivers events that occur after it opens. See [Steering Patterns](../../shared/managed-agents-events.md#steering-patterns).
 
 ---
 
@@ -187,19 +187,11 @@ await client.beta.sessions.events.send(
 ## Stream Events (SSE)
 
 ```typescript
-// Stream-first: open stream and send concurrently
-const [events] = await Promise.all([
-  collectStream(session.id),
-  client.beta.sessions.events.send(
-    session.id,
-    { events: [{ type: "user.message", content: [{ type: "text", text: "..." }] }] },
-  ),
-]);
-
-// Standalone stream iteration:
-const stream = await client.beta.sessions.events.stream(
-  session.id,
-);
+// Stream-first: open stream, then send while stream is live
+const stream = await client.beta.sessions.events.stream(session.id);
+await client.beta.sessions.events.send(session.id, {
+  events: [{ type: "user.message", content: [{ type: "text", text: "..." }] }],
+});
 
 loop: for await (const event of stream) {
   switch (event.type) {
@@ -375,7 +367,7 @@ for (const f of files.data) {
   // Download and save to disk
   const resp = await client.beta.files.download(f.id);
   const buffer = Buffer.from(await resp.arrayBuffer());
-  fs.writeFileSync(f.filename, buffer);
+  fs.writeFileSync(f.id, buffer); // not f.filename: the agent chose it, so it could be a path
 }
 ```
 

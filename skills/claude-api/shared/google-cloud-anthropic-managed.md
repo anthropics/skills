@@ -42,7 +42,7 @@ After construction, call the client as you would `Anthropic()` - `client.message
 | Value | Env var | Notes |
 |---|---|---|
 | Project ID | `ANTHROPIC_GOOGLE_CLOUD_PROJECT`, then `GOOGLE_CLOUD_PROJECT` | If neither is set, the project that Application Default Credentials reports, when the credential type carries one. |
-| Workspace ID | `ANTHROPIC_GOOGLE_CLOUD_WORKSPACE_ID` | Required unless you set the base URL (`ANTHROPIC_GOOGLE_CLOUD_BASE_URL`): without either, the client raises an error. Organization-level routes (paths starting `/v1/organizations/`) don't need it. Starts with `wrkspc_`. In the Claude Console, under Settings > Workspaces; a developer without Console access must ask someone who has it. |
+| Workspace ID | `ANTHROPIC_GOOGLE_CLOUD_WORKSPACE_ID` | Required unless you set the base URL (`ANTHROPIC_GOOGLE_CLOUD_BASE_URL`): without either, the client raises an error. Organization-level routes (paths starting `/v1/organizations/`) and user profile routes (`/v1/user_profiles`) don't need it. Starts with `wrkspc_`. In the Claude Console, under Settings > Workspaces; a developer without Console access must ask someone who has it. |
 | Location | `ANTHROPIC_GOOGLE_CLOUD_LOCATION` | Defaults to `global`. Leave it there. |
 
 A value passed to the constructor wins over the environment: `project` and `workspace_id` in Python and Ruby, `project` and `workspaceId` in TypeScript and PHP, `Project` and `WorkspaceID` in Go, `.project()` and `.workspaceId()` on `GoogleCloudBackend.builder().fromEnv()` in Java, `Project` and `WorkspaceId` on `GoogleCloudClientOptions` in C#.

@@ -78,16 +78,23 @@ for await (const result of await client.messages.batches.results(
 )) {
   switch (result.result.type) {
     case "succeeded":
-      console.log(
-        `[${result.custom_id}] ${result.result.message.content[0].text.slice(0, 100)}`,
-      );
+      for (const block of result.result.message.content) {
+        if (block.type === "text") {
+          console.log(`[${result.custom_id}] ${block.text.slice(0, 100)}`);
+        }
+      }
       break;
-    case "errored":
-      if (result.result.error.type === "invalid_request") {
+    case "errored": {
+      const apiError = result.result.error.error;
+      if (apiError.type === "invalid_request_error") {
         console.log(`[${result.custom_id}] Validation error - fix and retry`);
       } else {
         console.log(`[${result.custom_id}] Server error - safe to retry`);
       }
+      break;
+    }
+    case "canceled":
+      console.log(`[${result.custom_id}] Canceled`);
       break;
     case "expired":
       console.log(`[${result.custom_id}] Expired - resubmit`);

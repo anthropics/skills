@@ -51,48 +51,38 @@ var parameters = new MessageCreateParams
 
 Derived from `anthropic-sdk-csharp/src/Anthropic/Models/Messages/Tool.cs` and `ToolUnion.cs:799` (implicit conversion).
 
+`InputExamples` takes example inputs as dictionaries, on the non-beta `Tool` with no beta header:
+
+```csharp
+InputExamples =
+[
+    new Dictionary<string, JsonElement> { ["location"] = JsonSerializer.SerializeToElement("Paris") },
+],
+```
+
 See [shared tool use concepts](../../shared/tool-use-concepts.md) for the loop pattern.
 ### Converting response content to the follow-up assistant message
 
-When echoing Claude's response back in the assistant turn, **there is no `.ToParam()` helper** - manually reconstruct each `ContentBlock` variant as its `*Param` counterpart. Do NOT use `new ContentBlockParam(block.Json)`: it compiles and serializes, but `.Value` stays `null` so `TryPick*`/`Validate()` fail (degraded JSON pass-through, not the typed path).
+When echoing Claude's response back in the assistant turn, **there is no `.ToParam()` helper**. To send a block back unchanged, wrap its JSON: `new ContentBlockParam(block.Json)`. The wrapped param's `.Value` is `null`, so `TryPick*` returns false and `Validate()` throws on it. To change a block before sending it, or to read the param later with `TryPick*`, rebuild it as its `*Param` counterpart. Copy every field when you do: rebuilding a text block from `Text` alone drops its citations. Reading `toolUse.Caller` throws if the response has no `caller`, even in a null check, so check `toolUse.RawData.ContainsKey("caller")` first.
 
 ```csharp
 using Anthropic.Models.Messages;
 
 Message response = await client.Messages.Create(parameters);
 
-// No .ToParam() - reconstruct per variant. Implicit conversions from each
-// *Param type to ContentBlockParam mean no explicit wrapper.
-List<ContentBlockParam> assistantContent = [];
+// Send every block back unchanged. This keeps citations, thinking signatures,
+// `caller`, and the server_tool_use block a programmatic call refers to.
+List<ContentBlockParam> assistantContent =
+    response.Content.Select(b => new ContentBlockParam(b.Json)).ToList();
+
+// Run tools only on tool_use: any other stop can cut a tool call off.
 List<ContentBlockParam> toolResults = [];
-foreach (ContentBlock block in response.Content)
+if (response.StopReason?.Value() == StopReason.ToolUse)
 {
-    if (block.TryPickText(out TextBlock? text))
+    foreach (ContentBlock block in response.Content)
     {
-        assistantContent.Add(new TextBlockParam { Text = text.Text });
-    }
-    else if (block.TryPickThinking(out ThinkingBlock? thinking))
-    {
-        // Signature MUST be preserved - the API rejects tampering
-        assistantContent.Add(new ThinkingBlockParam
-        {
-            Thinking = thinking.Thinking,
-            Signature = thinking.Signature,
-        });
-    }
-    else if (block.TryPickRedactedThinking(out RedactedThinkingBlock? redacted))
-    {
-        assistantContent.Add(new RedactedThinkingBlockParam { Data = redacted.Data });
-    }
-    else if (block.TryPickToolUse(out ToolUseBlock? toolUse))
-    {
-        // ToolUseBlock has required Caller; ToolUseBlockParam.Caller is optional - don't copy it
-        assistantContent.Add(new ToolUseBlockParam
-        {
-            ID = toolUse.ID,
-            Name = toolUse.Name,
-            Input = toolUse.Input,
-        });
+        if (!block.TryPickToolUse(out ToolUseBlock? toolUse)) continue;
+
         // Execute the tool; collect ONE result per tool_use block - the API
         // rejects the follow-up if any tool_use ID lacks a matching tool_result.
         string result = ExecuteYourTool(toolUse.Name, toolUse.Input);
@@ -104,13 +94,18 @@ foreach (ContentBlock block in response.Content)
     }
 }
 
-// Follow-up: prior messages + assistant echo + user tool_result(s)
-List<MessageParam> followUpMessages =
-[
-    .. parameters.Messages,
-    new AssistantMessageParam { Content = assistantContent },
-    new UserMessageParam { Content = toolResults },
-];
+// Follow-up: prior messages + assistant echo + user tool_result(s).
+// With no results there is nothing to send: don't add an empty user message.
+if (toolResults.Count > 0)
+{
+    List<MessageParam> followUpMessages =
+    [
+        .. parameters.Messages,
+        new AssistantMessageParam { Content = assistantContent },
+        new UserMessageParam { Content = toolResults },
+    ];
+    // Send followUpMessages in the next request.
+}
 ```
 
 `ToolResultBlockParam` has no tuple constructor - use the object initializer. `Content` is a string-or-list union; a plain `string` implicitly converts.
@@ -142,27 +137,255 @@ Web search, bash, text editor, and code execution are Anthropic-defined tools wi
 
 ```csharp
 Tools = [
-    new ToolUnion(new WebSearchTool20260209()),
+    new ToolUnion(new WebSearchTool20260318()),
     new ToolUnion(new ToolBash20250124()),
     new ToolUnion(new ToolTextEditor20250728()),
     new ToolUnion(new CodeExecutionTool20260120()),
 ],
 ```
 
-Also available: `new ToolUnion(new WebFetchTool20260209())`, `new ToolUnion(new MemoryTool20250818())`. `WebSearchTool20260209` optionals: `AllowedDomains`, `BlockedDomains`, `MaxUses`, `UserLocation`.
+Also available: `new ToolUnion(new WebFetchTool20260318())` (see Web fetch below), `new ToolUnion(new MemoryTool20250818())`. `WebSearchTool20260318` optionals: `AllowedDomains`, `BlockedDomains`, `MaxUses`, `UserLocation`, `ResponseInclusion`.
+
+### Reading code execution results
+
+Each result's `Content` is a union, so `.Content.Stdout` doesn't compile. Narrow it first. Bash and file operations return `bash_code_execution_tool_result` and `text_editor_code_execution_tool_result` blocks. Code that runs through programmatic tool calling returns `code_execution_tool_result`, which can be encrypted, with no readable stdout.
+
+```csharp
+using System;
+using Anthropic;
+using Anthropic.Models.Messages;
+
+AnthropicClient client = new();
+
+var message = await client.Messages.Create(new MessageCreateParams
+{
+    Model = "claude-opus-5-5",
+    MaxTokens = 4096,
+    Messages = [new UserMessageParam { Content = "Use Python to add the numbers from 1 to 100." }],
+    Tools = [new ToolUnion(new CodeExecutionTool20260120())],
+});
+
+foreach (var block in message.Content)
+{
+    if (block.TryPickBashCodeExecutionToolResult(out var bash))
+    {
+        if (bash.Content.TryPickBashCodeExecutionResultBlock(out var run))
+        {
+            Console.WriteLine($"exit {run.ReturnCode}: {run.Stdout}{run.Stderr}");
+            foreach (var output in run.Content)
+            {
+                Console.WriteLine(output.FileID);   // download with client.Files.Download
+            }
+        }
+        else if (bash.Content.TryPickBashCodeExecutionToolResultError(out var error))
+        {
+            Console.WriteLine(error.ErrorCode.Raw());
+        }
+    }
+    else if (block.TryPickCodeExecutionToolResult(out var code))
+    {
+        if (code.Content.TryPickResultBlock(out var result))
+        {
+            Console.WriteLine($"exit {result.ReturnCode}: {result.Stdout}{result.Stderr}");
+            foreach (var output in result.Content)
+            {
+                Console.WriteLine(output.FileID);
+            }
+        }
+        else if (code.Content.TryPickEncryptedCodeExecutionResultBlock(out var encrypted))
+        {
+            Console.WriteLine($"encrypted output, exit {encrypted.ReturnCode}: {encrypted.Stderr}");
+            foreach (var output in encrypted.Content)
+            {
+                Console.WriteLine(output.FileID);
+            }
+        }
+        else if (code.Content.TryPickError(out var codeError))
+        {
+            Console.WriteLine(codeError.ErrorCode.Raw());
+        }
+    }
+}
+```
+
+### Web fetch
+
+`UseCache = false` fetches fresh content. It needs `WebFetchTool20260309` or later.
+
+```csharp
+using System;
+using Anthropic;
+using Anthropic.Models.Messages;
+
+AnthropicClient client = new();
+
+var message = await client.Messages.Create(new MessageCreateParams
+{
+    Model = "claude-opus-5-5",
+    MaxTokens = 1024,
+    Messages = [new UserMessageParam { Content = "Summarize https://example.com" }],
+    Tools = [new ToolUnion(new WebFetchTool20260318 { UseCache = false })],
+});
+
+foreach (var block in message.Content)
+{
+    if (block.TryPickWebFetchToolResult(out var fetch) && fetch.Content.TryPickWebFetchBlock(out var page))
+    {
+        Console.WriteLine(page.Url);
+    }
+    else if (block.TryPickText(out var text))
+    {
+        Console.WriteLine(text.Text);
+    }
+}
+```
+
+### Programmatic tool calling
+
+`AllowedCallers` makes a tool callable from code execution. When the code pauses on your tool, send the whole assistant turn back as it came, because its `server_tool_use` block and each `tool_use` block's `caller` must be returned. Pass the container id back too (assign the id string to `Container`, as below). The same loop continues a `pause_turn`.
+
+```csharp
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+using Anthropic;
+using Anthropic.Models.Messages;
+
+AnthropicClient client = new();
+
+List<ToolUnion> tools =
+[
+    new ToolUnion(new CodeExecutionTool20260120()),
+    new ToolUnion(new Tool
+    {
+        Name = "lookup_order",
+        Description = "Look up an order by id. Returns it as JSON.",
+        InputSchema = new()
+        {
+            Properties = new Dictionary<string, JsonElement>
+            {
+                ["order_id"] = JsonSerializer.SerializeToElement(new { type = "string" }),
+            },
+            Required = ["order_id"],
+        },
+        AllowedCallers = [ToolAllowedCaller.CodeExecution20260120],
+    }),
+];
+
+List<MessageParam> messages = [new UserMessageParam { Content = "Which of orders A-1 and A-2 shipped first?" }];
+MessageCreateParamsContainer? container = null;
+
+for (int i = 0; i < 20; i++)
+{
+    Message response = await client.Messages.Create(new MessageCreateParams
+    {
+        Model = "claude-opus-5-5",
+        MaxTokens = 4096,
+        Messages = messages,
+        Tools = tools,
+        Container = container,
+    });
+    if (response.Container is { } live)
+    {
+        container = live.ID;
+    }
+
+    List<ToolUseBlock> toolUses = [];
+    foreach (ContentBlock block in response.Content)
+    {
+        if (block.TryPickToolUse(out ToolUseBlock? use))
+        {
+            toolUses.Add(use);
+        }
+        else if (block.TryPickText(out TextBlock? text))
+        {
+            Console.WriteLine(text.Text);
+        }
+    }
+
+    StopReason? stop = response.StopReason?.Value();
+    AssistantMessageParam assistantTurn = new() { Content = response.Content.Select(b => new ContentBlockParam(b.Json)).ToList() };
+
+    // Server-side tool hit iteration limit; append the paused turn and re-send to continue
+    if (stop == StopReason.PauseTurn)
+    {
+        messages.Add(assistantTurn);
+        continue;
+    }
+
+    // A tool input cut off at max_tokens can still parse as a valid object; don't run it
+    if (stop == StopReason.MaxTokens && toolUses.Count > 0)
+    {
+        throw new InvalidOperationException("tool input truncated; retry with a higher MaxTokens");
+    }
+
+    // Done: end_turn, another stop that can cut a tool call off, or (rarely) a tool_use stop with no tool call
+    if (stop != StopReason.ToolUse || toolUses.Count == 0)
+    {
+        break;
+    }
+
+    List<ContentBlockParam> results = [];
+    foreach (ToolUseBlock use in toolUses)
+    {
+        results.Add(new ToolResultBlockParam { ToolUseID = use.ID, Content = "{\"status\": \"shipped\"}" });
+    }
+
+    messages.Add(assistantTurn);
+    messages.Add(new UserMessageParam { Content = results });
+}
+```
 
 ---
 
 ## Tool Runner (Beta)
 
-The C# SDK provides a `BetaToolRunner` for automatic tool execution loops. Define tools with raw JSON schemas, and the runner handles the API call -> tool execution -> result feedback loop.
+The C# SDK provides a `BetaToolRunner` for automatic tool execution loops. Define each tool as a `BetaRunnableTool` with a raw JSON schema and a `Run` function, and the runner handles the API call -> tool execution -> result feedback loop.
 
 ```csharp
+using System;
+using System.Collections.Generic;
+using System.Text.Json;
+using System.Threading.Tasks;
+using Anthropic;
+using Anthropic.Helpers.Beta;
 using Anthropic.Models.Beta.Messages;
 
-// Define tools and create params as shown in the Tool Use section above,
-// but using the beta namespace types (BetaToolUnion, etc.)
-var runner = client.Beta.Messages.ToolRunner(betaParams);
+AnthropicClient client = new();
+var weatherTool = new BetaRunnableTool
+{
+    Name = "get_weather",
+    Definition = new BetaTool
+    {
+        Name = "get_weather",
+        Description = "Get the current weather in a given location",
+        InputSchema = new InputSchema
+        {
+            Properties = new Dictionary<string, JsonElement>
+            {
+                ["location"] = JsonSerializer.SerializeToElement(
+                    new { type = "string", description = "City name" }),
+            },
+            Required = ["location"],
+        },
+    },
+    Run = (toolUse, _) =>
+    {
+        var location = toolUse.Input["location"].GetString();
+        return Task.FromResult<BetaToolResultBlockParamContent>($"Clear skies in {location}");
+    },
+};
+
+var betaParams = new MessageCreateParams
+{
+    Model = "claude-opus-5-5",
+    MaxTokens = 16000,
+    Messages = [new BetaUserMessageParam { Content = "Is it raining in Tokyo?" }],
+};
+
+// Runnable tools go here, not in betaParams.Tools: the runner sends each one's Definition itself.
+var runner = client.Beta.Messages.ToolRunner(betaParams, [weatherTool]);
 
 await foreach (BetaMessage message in runner)
 {
@@ -174,6 +397,64 @@ await foreach (BetaMessage message in runner)
         }
     }
 }
+```
+
+### Approval gates
+
+For human approval, use a manual loop (`shared/tool-use-concepts.md` -> Manual Agentic Loop). To do it in the runner instead, put the gate inside `Run`. The runner calls `Run` after your `await foreach` body, even when that body called `PushMessages` or `SetParams`, so pushing a denial from the loop doesn't stop the tool. Return a "user declined" result from `Run` instead of executing. A `BetaToolError` thrown in `Run` also goes back to Claude, as a `tool_result` with `is_error: true`. `maxIterations` caps the API calls.
+
+```csharp
+using System;
+using System.Collections.Generic;
+using System.Text.Json;
+using System.Threading.Tasks;
+using Anthropic;
+using Anthropic.Helpers.Beta;
+using Anthropic.Models.Beta.Messages;
+
+AnthropicClient client = new();
+
+var sendEmail = new BetaRunnableTool
+{
+    Name = "send_email",
+    Definition = new BetaTool
+    {
+        Name = "send_email",
+        Description = "Send an email.",
+        InputSchema = new InputSchema
+        {
+            Properties = new Dictionary<string, JsonElement>
+            {
+                ["to"] = JsonSerializer.SerializeToElement(new { type = "string" }),
+            },
+            Required = ["to"],
+        },
+    },
+    Run = (toolUse, _) =>
+    {
+        string to = toolUse.Input["to"].GetString()!;
+        Console.Write($"Send an email to {to}? [y/N] ");
+        if (Console.ReadLine()?.Trim() != "y")
+        {
+            return Task.FromResult<BetaToolResultBlockParamContent>("user declined");
+        }
+        // ... send the email here ...
+        return Task.FromResult<BetaToolResultBlockParamContent>($"Sent to {to}");
+    },
+};
+
+var runner = client.Beta.Messages.ToolRunner(
+    new MessageCreateParams
+    {
+        Model = "claude-opus-5-5",
+        MaxTokens = 1024,
+        Messages = [new BetaUserMessageParam { Content = "Email sam@example.com the meeting notes." }],
+    },
+    [sendEmail],
+    maxIterations: 10);
+
+BetaMessage final = await runner.RunUntilDoneAsync();
+Console.WriteLine(final.StopReason?.Raw());
 ```
 
 ---
