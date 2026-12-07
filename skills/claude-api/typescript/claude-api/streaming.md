@@ -102,7 +102,7 @@ let runner = client.beta.messages.toolRunner({
 // conversation so far (the failed turn was never appended), so completed
 // tool calls are not re-run.
 //
-// Check stop_reason after each turn (max_tokens with a tool_use, refusal);
+// Check stop_reason after each turn: run tools only on tool_use;
 // releases before 0.121.0 run that turn's tools anyway.
 class TruncatedToolInput extends Error {}
 
@@ -133,8 +133,12 @@ for (let attempt = 0; ; attempt++) {
       // mid-input, so never run that turn's tools. From 0.121.0 the runner
       // resumes pause_turn itself: see tool-use.md -> Server tools.
       const hasToolUse = message.content.some((b) => b.type === "tool_use");
-      if (message.stop_reason === "max_tokens" && hasToolUse) {
-        throw new TruncatedToolInput("tool input truncated; retry with a higher max_tokens");
+      const cutOff =
+        message.stop_reason === "max_tokens" || message.stop_reason === "model_context_window_exceeded";
+      if (cutOff && hasToolUse) {
+        throw new TruncatedToolInput(
+          `tool input truncated (${message.stop_reason}); raise max_tokens or shorten the conversation`,
+        );
       }
       if (message.stop_reason === "refusal") break;
       // max_tokens on a plain text answer just ends the loop with the
@@ -151,7 +155,7 @@ for (let attempt = 0; ; attempt++) {
 }
 ```
 
-With `betaZodTool` the runner validates each tool input against the Zod schema before calling `run` (a `betaTool()` JSON-Schema tool is not validated at runtime - validate inside `run`), which catches malformed input (missing or mistyped fields) the tolerant parser let through; JSON it cannot parse at all rejects the `for await` loop, so wrap it, rethrow API errors, and re-issue with a new runner built from `runner.params` and a cap on consecutive failures - the `tool_use` block never completed, so there is no `tool_use_id` to answer with an `is_error` result. Check each turn's `stop_reason` after `finalMessage()`: stop on `max_tokens` when the turn carries a `tool_use` (a truncated input can pass schema validation, and releases before 0.121.0 run that turn's tools anyway; a truncated text answer is just returned), and stop on `refusal` (`shared/tool-use-concepts.md` -> Eager input streaming). From 0.121.0 the runner resumes `pause_turn` itself (`tool-use.md` -> Server tools with the tool runner).
+With `betaZodTool` the runner validates each tool input against the Zod schema before calling `run` (a `betaTool()` JSON-Schema tool is not validated at runtime - validate inside `run`), which catches malformed input (missing or mistyped fields) the tolerant parser let through; JSON it cannot parse at all rejects the `for await` loop, so wrap it, rethrow API errors, and re-issue with a new runner built from `runner.params` and a cap on consecutive failures - the `tool_use` block never completed, so there is no `tool_use_id` to answer with an `is_error` result. Check each turn's `stop_reason` after `finalMessage()`: tools should run only when it is `tool_use`. Stop on `max_tokens` or `model_context_window_exceeded` when the turn carries a `tool_use` (a truncated input can pass schema validation, and releases before 0.121.0 run that turn's tools anyway; a truncated text answer is just returned), and stop on `refusal` (`shared/tool-use-concepts.md` -> Eager input streaming). From 0.121.0 the runner resumes `pause_turn` itself (`tool-use.md` -> Server tools with the tool runner).
 
 ---
 
