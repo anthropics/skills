@@ -46,7 +46,17 @@ def fill_pdf_fields(input_pdf_path: str, fields_json_path: str, output_pdf_path:
     for page, field_values in fields_by_page.items():
         writer.update_page_form_field_values(writer.pages[page - 1], field_values, auto_regenerate=False)
 
-    writer.set_need_appearances_writer(True)
+    # Poppler-based renderers (pdftoppm, pdftocairo) draw a selected radio
+    # button or checkbox without its selection mark when /NeedAppearances is
+    # true, even though /V and /AS are set correctly. Button fields already
+    # carry appearance streams for their states, so the flag is only needed
+    # for text/choice fields, whose values have no appearance stream after
+    # filling. Skip it whenever the form contains any button field (the flag
+    # is document-level, so an unfilled button would lose its mark too).
+    has_button_field = any(
+        f["type"] in ("radio_group", "checkbox") for f in field_info
+    )
+    writer.set_need_appearances_writer(not has_button_field)
     
     with open(output_pdf_path, "wb") as f:
         writer.write(f)
