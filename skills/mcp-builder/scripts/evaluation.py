@@ -83,6 +83,40 @@ def extract_xml_content(text: str, tag: str) -> str | None:
     return matches[-1].strip() if matches else None
 
 
+async def _execute_tool_use(
+    connection: Any,
+    tool_use: Any,
+    tool_metrics: dict[str, Any],
+) -> dict[str, Any]:
+    """Run one tool_use block and return its tool_result block.
+
+    Tool errors are captured into the result instead of raising, so one
+    failing tool does not abort the remaining tool_use blocks of the turn.
+    """
+    tool_name = tool_use.name
+    tool_input = tool_use.input
+
+    tool_start_ts = time.time()
+    try:
+        tool_result = await connection.call_tool(tool_name, tool_input)
+        tool_response = json.dumps(tool_result) if isinstance(tool_result, (dict, list)) else str(tool_result)
+    except Exception as e:
+        tool_response = f"Error executing tool {tool_name}: {str(e)}\n"
+        tool_response += traceback.format_exc()
+    tool_duration = time.time() - tool_start_ts
+
+    if tool_name not in tool_metrics:
+        tool_metrics[tool_name] = {"count": 0, "durations": []}
+    tool_metrics[tool_name]["count"] += 1
+    tool_metrics[tool_name]["durations"].append(tool_duration)
+
+    return {
+        "type": "tool_result",
+        "tool_use_id": tool_use.id,
+        "content": tool_response,
+    }
+
+
 async def agent_loop(
     client: Anthropic,
     model: str,
@@ -107,31 +141,21 @@ async def agent_loop(
     tool_metrics = {}
 
     while response.stop_reason == "tool_use":
-        tool_use = next(block for block in response.content if block.type == "tool_use")
-        tool_name = tool_use.name
-        tool_input = tool_use.input
-
-        tool_start_ts = time.time()
-        try:
-            tool_result = await connection.call_tool(tool_name, tool_input)
-            tool_response = json.dumps(tool_result) if isinstance(tool_result, (dict, list)) else str(tool_result)
-        except Exception as e:
-            tool_response = f"Error executing tool {tool_name}: {str(e)}\n"
-            tool_response += traceback.format_exc()
-        tool_duration = time.time() - tool_start_ts
-
-        if tool_name not in tool_metrics:
-            tool_metrics[tool_name] = {"count": 0, "durations": []}
-        tool_metrics[tool_name]["count"] += 1
-        tool_metrics[tool_name]["durations"].append(tool_duration)
+        # A turn can contain several tool_use blocks (parallel tool use is on
+        # by default). The Messages API requires a tool_result for every
+        # tool_use block in the previous assistant turn, so answer all of
+        # them and return the results in a single user message. Answering
+        # only the first block used to make the next messages.create call
+        # fail with a 400 and lose the task.
+        tool_uses = [block for block in response.content if block.type == "tool_use"]
+        tool_results = [
+            await _execute_tool_use(connection, tool_use, tool_metrics)
+            for tool_use in tool_uses
+        ]
 
         messages.append({
             "role": "user",
-            "content": [{
-                "type": "tool_result",
-                "tool_use_id": tool_use.id,
-                "content": tool_response,
-            }]
+            "content": tool_results,
         })
 
         response = await asyncio.to_thread(
