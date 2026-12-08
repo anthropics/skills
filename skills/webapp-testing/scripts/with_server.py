@@ -14,20 +14,33 @@ Usage:
       -- python test.py
 """
 
-import subprocess
-import socket
-import time
-import sys
 import argparse
+import socket
+import subprocess
+import sys
+import tempfile
+import time
 
-def is_server_ready(port, timeout=30):
-    """Wait for server to be ready by polling the port."""
+
+def is_port_open(port):
+    """Return whether a process is already accepting connections on the port."""
+    try:
+        with socket.create_connection(('localhost', port), timeout=0.2):
+            return True
+    except OSError:
+        return False
+
+
+def is_server_ready(port, process, timeout=30):
+    """Wait for the started process to open its port, or stop if it exits."""
     start_time = time.time()
     while time.time() - start_time < timeout:
+        if process.poll() is not None:
+            return False
         try:
             with socket.create_connection(('localhost', port), timeout=1):
                 return True
-        except (socket.error, ConnectionRefusedError):
+        except OSError:
             time.sleep(0.5)
     return False
 
@@ -65,19 +78,38 @@ def main():
         for i, server in enumerate(servers):
             print(f"Starting server {i+1}/{len(servers)}: {server['cmd']}")
 
+            if is_port_open(server['port']):
+                raise RuntimeError(f"Port {server['port']} is already in use")
+
             # Use shell=True to support commands with cd and &&
+            stderr = tempfile.TemporaryFile(mode='w+t')
             process = subprocess.Popen(
                 server['cmd'],
                 shell=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE
+                stdout=subprocess.DEVNULL,
+                stderr=stderr
             )
-            server_processes.append(process)
+            server_processes.append((process, stderr))
 
             # Wait for this server to be ready
             print(f"Waiting for server on port {server['port']}...")
-            if not is_server_ready(server['port'], timeout=args.timeout):
-                raise RuntimeError(f"Server failed to start on port {server['port']} within {args.timeout}s")
+            if not is_server_ready(server['port'], process, timeout=args.timeout):
+                return_code = process.poll()
+                if return_code is not None:
+                    stderr.flush()
+                    stderr.seek(0)
+                    detail = stderr.read().strip()
+                    message = (
+                        f"Server process exited with code {return_code} before "
+                        f"port {server['port']} became ready"
+                    )
+                    if detail:
+                        message += f"\nServer stderr:\n{detail}"
+                    raise RuntimeError(message)
+                raise RuntimeError(
+                    f"Server failed to start on port {server['port']} "
+                    f"within {args.timeout}s"
+                )
 
             print(f"Server ready on port {server['port']}")
 
@@ -91,13 +123,14 @@ def main():
     finally:
         # Clean up all servers
         print(f"\nStopping {len(server_processes)} server(s)...")
-        for i, process in enumerate(server_processes):
+        for i, (process, stderr) in enumerate(server_processes):
             try:
                 process.terminate()
                 process.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait()
+            stderr.close()
             print(f"Server {i+1} stopped")
         print("All servers stopped")
 
