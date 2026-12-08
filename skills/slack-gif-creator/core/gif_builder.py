@@ -73,10 +73,16 @@ class GIFBuilder:
 
         if use_global_palette and len(self.frames) > 1:
             # Create a global palette from all frames
-            # Sample frames to build palette
+            # Sample frames evenly, including the first and last. The last frame
+            # is often a key frame (e.g. an end card); sampling with
+            # int(i * n / sample_size) lands at 0, n/5, 2n/5, ... and always
+            # skips index n-1 once there are more frames than samples, so any
+            # colour unique to the final frame is missing from the palette and
+            # gets mangled when the palette is applied to it.
             sample_size = min(5, len(self.frames))
             sample_indices = [
-                int(i * len(self.frames) / sample_size) for i in range(sample_size)
+                int(i * (len(self.frames) - 1) / (sample_size - 1))
+                for i in range(sample_size)
             ]
             sample_frames = [self.frames[i] for i in sample_indices]
 
