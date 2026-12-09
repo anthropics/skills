@@ -26,5 +26,10 @@ Same as Cloud: fetch transitions, match `to.name`/`to.status.name`. Server
 installs frequently use "In Progress", "In Review", "Done" but names vary —
 confirm on mismatch.
 
+Close-transition quirk (verified live): some Server/DC workflows require a
+`resolution` on close even though `transitions?expand=fields` reports zero
+required fields. If the transition POST returns 400 with no field errors,
+retry once with `"fields": {"resolution": {"name": "Done"}}`.
+
 ## Capabilities
 rich_body: wiki | blocking_links: depends_on_version | reactions: no | work_log: yes
