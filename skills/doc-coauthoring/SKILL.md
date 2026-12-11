@@ -248,6 +248,10 @@ Explain that testing will now occur to see if the document actually works for re
 
 ### Testing Approach
 
+Give Reader Claude these instructions in either testing path:
+
+> Answer from the document alone. Quote the sentence or name the section that supports your answer. If the document does not give enough information to answer, say what is missing. Do not fill the gap from general knowledge.
+
 **If access to sub-agents is available (e.g., in Claude Code):**
 
 Perform the testing directly without user involvement.
@@ -262,7 +266,7 @@ Generate 5-10 questions that readers would realistically ask.
 
 Announce that these questions will be tested with a fresh Claude instance (no context from this conversation).
 
-For each question, invoke a sub-agent with just the document content and the question.
+For each question, invoke a sub-agent with the document content, the question, and the reader instructions above.
 
 Summarize what Reader Claude got right/wrong for each question.
 
@@ -302,7 +306,7 @@ Generate 5-10 questions that readers would realistically ask.
 Provide testing instructions:
 1. Open a fresh Claude conversation: https://claude.ai
 2. Paste or share the document content (if using a shared doc platform with connectors enabled, provide the link)
-3. Ask Reader Claude the generated questions
+3. Ask Reader Claude the generated questions with the reader instructions above
 
 For each question, instruct Reader Claude to provide:
 - The answer
@@ -328,7 +332,7 @@ Loop back to refinement for any problematic sections.
 
 ### Exit Condition (Both Approaches)
 
-When Reader Claude consistently answers questions correctly and doesn't surface new gaps or ambiguities, the doc is ready.
+The doc is ready when Reader Claude consistently answers correctly with support from the document and finds no unresolved gaps or ambiguities that matter to the intended readers. A correct-sounding answer without support does not count. Mark missing answers that readers do not need as out of scope.
 
 ## Final Review
 
