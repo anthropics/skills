@@ -1,0 +1,26 @@
+{
+  "skill_name": "xlsx",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "In the attached workbook, add a column named Total in Orders!C1 and use a formula in Orders!C2 to add the two charges in A2 and B2. Return the edited workbook and leave everything else unchanged.",
+      "expected_output": "An edited workbook with the requested Total header and a formula that adds the two inputs.",
+      "files": ["evals/files/orders.xlsx"],
+      "expectations": ["Exact requested header", "Total cell contains a formula", "Other sheets and cells are unchanged", "Initial total is correct after recalculation", "Total updates correctly after changing an input"]
+    },
+    {
+      "id": 2,
+      "prompt": "In the attached workbook, fill Budget Detail!F1 with Combined Cost and F2 with a formula that adds the costs in D2 and E2. Return the edited workbook and leave everything else unchanged.",
+      "expected_output": "An edited workbook with the requested Combined Cost header and a formula that adds the two inputs.",
+      "files": ["evals/files/budget.xlsx"],
+      "expectations": ["Exact requested header", "Total cell contains a formula", "Other sheets and cells are unchanged", "Initial total is correct after recalculation", "Total updates correctly after changing an input"]
+    },
+    {
+      "id": 3,
+      "prompt": "In the attached workbook, put Net Adjustments in Ledger!E1 and a formula in Ledger!E2 that adds the adjustments in C2 and D2. Return the edited workbook and leave everything else unchanged.",
+      "expected_output": "An edited workbook with the requested Net Adjustments header and a formula that adds the two inputs.",
+      "files": ["evals/files/ledger.xlsx"],
+      "expectations": ["Exact requested header", "Total cell contains a formula", "Other sheets and cells are unchanged", "Initial total is correct after recalculation", "Total updates correctly after changing an input"]
+    }
+  ]
+}
