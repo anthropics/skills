@@ -8,8 +8,9 @@
 > `AlertDeliverySLOBreach`、`NPUSmallJobWaitTooLong`、`NPUNodeIdleTooLong`）
 > 不在本文范围。
 >
-> 另有专项规则文件 `buildkitd-rules.yaml`、`git-cdn-rules.yaml`、`squid-rules.yaml`、
-> `jenkins-exporter-rules.yaml`（各自独立接收组），其 critical 告警不在本文范围。
+> 另有专项规则文件 `buildkitd-rules.yaml`（镜像构建，责任人：whjnbm）、
+> `git-cdn-rules.yaml`、`squid-rules.yaml`、`jenkins-exporter-rules.yaml`
+> （各自独立接收组），其 critical 告警不在本文范围。
 >
 > 部署集群：CN4 监控集群（`infra-monitoring` namespace），经 remote-write /
 > Pushgateway 汇聚各业务集群指标统一判定。
@@ -44,7 +45,7 @@
 
 ---
 
-## 一、GitHub / 连通性拨测类(责任人：许广跃，张扬）
+## 一、GitHub / 连通性拨测类(责任人：chenqi49，张扬）
 
 | 告警名 | 触发条件 | for | 通知路由 |
 |--------|---------|-----|---------|
@@ -127,8 +128,8 @@
 | 告警名 | 触发条件 | for | 通知路由 | 责任人|
 |--------|---------|-----|---------|-------|
 | NginxPodDown | nginx 系 namespace pod NotReady 或 ImagePull/CrashLoop（排除 Succeeded 一次性 pod） | 10m | 按集群 | 文浪， 张扬|
-| InfraServiceCrashLooping | vault / smart-git-proxy / git-cdn / squid / buildkitd / liqo / lws / npu-exporter / secrets-manager / sfs-local / keda / volcano / argus / arc-fedsched 等容器崩溃循环或拉取失败 | 10m | 按集群 |许广跃，李超然|
-| NginxConfDrift | nginx-pypi-cache 配置漂移（`nginx_conf_drift!=0`：live 与 Git 基线不一致或 CM 缺失） | 10m | 按集群 |许广跃，文浪|
+| InfraServiceCrashLooping | vault / smart-git-proxy / git-cdn / squid / buildkitd / liqo / lws / npu-exporter / secrets-manager / sfs-local / keda / volcano / argus / arc-fedsched 等容器崩溃循环或拉取失败 | 10m | 按集群 |chenqi49，李超然|
+| NginxConfDrift | nginx-pypi-cache 配置漂移（`nginx_conf_drift!=0`：live 与 Git 基线不一致或 CM 缺失） | 10m | 按集群 |chenqi49，文浪|
 | NginxErrorLogCritOrEmerg | nginx error.log 30m 内出现 crit/emerg 级日志（窗口峰值 ≥2 行） | 5m | 按集群 |文浪， 张扬|
 | NginxErrorLogErrorHigh | nginx error.log 每 2m 窗口 error 级 >5 行且请求率 >0.02/s（回源降级但客户端无感） | 15m | 按集群 |文浪， 张扬|
 | NginxUpstreamP99High | nginx-pypi-cache 回源请求 >30s 占比 >1% | 15m | 按集群 |文浪， 张扬|
