@@ -2,7 +2,6 @@
 
 import argparse
 import json
-import shutil
 import subprocess
 import sys
 from contextlib import closing
@@ -16,7 +15,6 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
 
 EVALS = Path(__file__).with_name("evals.json")
-RECALC = EVALS.parent.parent / "scripts" / "recalc.py"
 
 
 @dataclass(frozen=True)
@@ -76,14 +74,25 @@ def unchanged(original, result, case):
 
 
 def recalculated_total(path, case):
-    result = subprocess.run(
-        [sys.executable, str(RECALC), str(path)], capture_output=True, text=True, timeout=75,
-    )
-    report = json.loads(result.stdout)
-    if result.returncode or report.get("status") != "success" or report.get("not_computed"):
-        raise ValueError(f"Recalculation did not complete cleanly: {report}")
-    with closing(load_workbook(path, data_only=True)) as book:
-        return book[case.sheet][f"{case.output}2"].value
+    with TemporaryDirectory() as directory:
+        out = Path(directory)
+        profile = (out / "profile").as_uri()
+        result = subprocess.run(
+            ["soffice", f"-env:UserInstallation={profile}", "--headless",
+             "--convert-to", "xlsx", "--outdir", str(out), str(path)],
+            capture_output=True, text=True, timeout=75,
+        )
+        converted = out / path.name
+        if result.returncode or not converted.is_file():
+            detail = (result.stderr or result.stdout).strip()
+            raise ValueError(f"LibreOffice did not produce a recalculated workbook: {detail}")
+        with closing(load_workbook(converted, data_only=True)) as book:
+            for sheet in book:
+                for row in sheet.iter_rows():
+                    for cell in row:
+                        if cell.data_type == "e":
+                            raise ValueError(f"{sheet.title}!{cell.coordinate}: {cell.value}")
+            return book[case.sheet][f"{case.output}2"].value
 
 
 def grade(case_id, output):
@@ -112,21 +121,22 @@ def grade(case_id, output):
     # Never recalculate or modify the submitted artifact itself.
     with TemporaryDirectory() as directory:
         scratch = Path(directory) / "result.xlsx"
-        shutil.copyfile(output, scratch)
         for new_input in (None, case.values[0] + 7):
             if not formula:
                 check(False, "Requested cell has no formula to evaluate.")
                 continue
             try:
-                if new_input is not None:
-                    with closing(load_workbook(scratch)) as changed:
+                # Re-saving the synthetic workbook clears old formula caches.
+                with closing(load_workbook(output)) as changed:
+                    if new_input is not None:
                         changed[case.sheet][case.inputs[0]] = new_input
-                        changed.save(scratch)
+                    changed.save(scratch)
                 actual = recalculated_total(scratch, case)
                 expected = (case.values[0] if new_input is None else new_input) + case.values[1]
                 check(type(actual) in (int, float) and actual == expected,
                       f"Expected {expected}; got {actual!r}.")
-            except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+            except (OSError, BadZipFile, InvalidFileException, ParseError, KeyError,
+                    ValueError, subprocess.TimeoutExpired) as exc:
                 check(False, f"Could not verify total: {exc}")
     return {"expectations": checks}
 

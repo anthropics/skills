@@ -1,3 +1,4 @@
+import shutil
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -76,3 +77,19 @@ class WorkbookEvalTests(unittest.TestCase):
         checks = grade(1, self.output)["expectations"]
         self.assertEqual(len(checks), 5)
         self.assertTrue(all(not check["passed"] for check in checks))
+
+    @unittest.skipUnless(shutil.which("soffice"), "requires LibreOffice")
+    def test_recalculates_with_headless_libreoffice(self):
+        for formula, expected in (("=SUM(A2:B2)", True), ("=SUM(A2:A2)", False)):
+            with self.subTest(formula=formula):
+                book = fixture(CASES[1])
+                sheet = book["Orders"]
+                sheet["C1"] = "Total"
+                sheet["C2"] = formula
+                book.save(self.output)
+                before = self.output.read_bytes()
+                checks = grade(1, self.output)["expectations"]
+                self.assertEqual([check["passed"] for check in checks],
+                                 [True, True, True, expected, expected])
+                self.assertTrue(all("Could not verify" not in c["evidence"] for c in checks))
+                self.assertEqual(self.output.read_bytes(), before)
