@@ -85,6 +85,10 @@ class PackageSkillTests(unittest.TestCase):
     def test_default_output_from_skill_directory(self):
         result = self.package(cwd=self.skill)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        archive = self.skill / "sample-skill.skill"
+        self.assertIn(
+            f"  Skipped: {archive.relative_to(self.root)}", result.stdout.splitlines()
+        )
         self.assert_archive(self.skill)
 
     def test_relative_output_directory(self):
@@ -148,6 +152,9 @@ class PackageSkillTests(unittest.TestCase):
                     result = package_skill(self.skill, output)
 
         self.assertEqual(result, archive_path, output_text.getvalue())
+        self.assertIn(
+            f"  Skipped: {alias.relative_to(self.root)}", output_text.getvalue().splitlines()
+        )
         self.assert_archive(output)
 
     @unittest.skipUnless(os.name == "posix", "requires an output-size resource limit")
