@@ -14,6 +14,7 @@ import fnmatch
 import sys
 import zipfile
 from pathlib import Path
+from typing import List
 from scripts.quick_validate import validate_skill
 
 # Patterns to exclude when packaging skills.
@@ -22,6 +23,7 @@ EXCLUDE_GLOBS = {"*.pyc"}
 EXCLUDE_FILES = {".DS_Store"}
 # Directories excluded only at the skill root (not when nested deeper).
 ROOT_EXCLUDE_DIRS = {"evals"}
+IGNORE_FILENAME = ".skillignore"
 
 
 def should_exclude(rel_path: Path) -> bool:
@@ -37,6 +39,30 @@ def should_exclude(rel_path: Path) -> bool:
     if name in EXCLUDE_FILES:
         return True
     return any(fnmatch.fnmatch(name, pat) for pat in EXCLUDE_GLOBS)
+
+
+def read_ignore_patterns(skill_path: Path) -> List[str]:
+    """Load the optional root .skillignore."""
+    try:
+        lines = (skill_path / IGNORE_FILENAME).read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        return []
+    patterns = [line.strip() for line in lines]
+    return [pattern for pattern in patterns if pattern and not pattern.startswith("#")]
+
+
+def matches_ignore_pattern(rel_path: Path, pattern: str) -> bool:
+    """Match a skill-relative file or one of its parent directories."""
+    directory_only = pattern.endswith("/")
+    if directory_only:
+        pattern = pattern[:-1]
+    parts = rel_path.parts[:-1] if directory_only else rel_path.parts
+    if "/" not in pattern:
+        return any(fnmatch.fnmatchcase(part, pattern) for part in parts)
+    segments = pattern.split("/")
+    return len(parts) >= len(segments) and all(
+        fnmatch.fnmatchcase(part, segment) for part, segment in zip(parts, segments)
+    )
 
 
 def package_skill(skill_path, output_dir=None):
@@ -88,13 +114,22 @@ def package_skill(skill_path, output_dir=None):
 
     # Create the .skill file (zip format)
     try:
+        ignore_patterns = read_ignore_patterns(skill_path)
         with zipfile.ZipFile(skill_filename, 'w', zipfile.ZIP_DEFLATED) as zipf:
             # Walk through the skill directory, excluding build artifacts
             for file_path in skill_path.rglob('*'):
                 if not file_path.is_file():
                     continue
                 arcname = file_path.relative_to(skill_path.parent)
-                if should_exclude(arcname):
+                rel_path = file_path.relative_to(skill_path)
+                if (
+                    should_exclude(arcname)
+                    or rel_path.parts == (IGNORE_FILENAME,)
+                    or (
+                        file_path != skill_md
+                        and any(matches_ignore_pattern(rel_path, pat) for pat in ignore_patterns)
+                    )
+                ):
                     print(f"  Skipped: {arcname}")
                     continue
                 zipf.write(file_path, arcname)

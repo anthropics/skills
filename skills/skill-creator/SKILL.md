@@ -413,6 +413,16 @@ Check whether you have access to the `present_files` tool. If you don't, skip th
 python -m scripts.package_skill <path/to/skill-folder>
 ```
 
+To leave development files out of the archive, add a `.skillignore` file at
+the skill root with one case-sensitive shell pattern per line. Blank lines and
+lines beginning with `#` are ignored. A pattern such as `*.log` matches names
+at any depth; a pattern with an internal slash, such as `scripts/fixtures/*`,
+starts at the skill root. Wildcards match within a path component, and a
+trailing slash matches directories only (for example, `scratch/`). These
+patterns only add exclusions: there is no `!` re-inclusion or special `**`
+syntax. The root `.skillignore` stays out of the archive, and the required
+`SKILL.md` is kept.
+
 After packaging, direct the user to the resulting `.skill` file path so they can install it.
 
 ---
