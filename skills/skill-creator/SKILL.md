@@ -376,36 +376,31 @@ This step matters — bad eval queries lead to bad descriptions.
 
 Tell the user the optimization loop will run in the background and that you'll share progress as iterations finish.
 
-Save the eval set to the workspace. Choose a fresh run directory and use its absolute path in both commands below. Run this from the skill-creator directory as a background Bash task:
+Save the eval set to the workspace. Choose a fresh run directory and use its absolute path in both commands below. Run this as a background Bash task from the user project directory, using the absolute path to skill-creator:
 
 ```bash
 run_dir='<absolute-path-to-run-directory>'
+skill_creator_dir='<absolute-path-to-skill-creator>'
 mkdir -p "$run_dir" &&
-python -m scripts.run_loop \
+python "$skill_creator_dir/scripts/run_loop.py" \
   --eval-set '<path-to-trigger-eval.json>' \
   --skill-path '<path-to-skill>' \
   --model '<model-id-powering-this-session>' \
   --max-iterations 5 \
-  --verbose >"$run_dir/results.json" 2>"$run_dir/progress.log"
+  --verbose --progress-file "$run_dir/progress.jsonl" \
+  >"$run_dir/results.json" 2>"$run_dir/diagnostics.log"
 ```
 
 Use the model ID from your system prompt (the one powering the current session) so the triggering test matches what the user actually experiences.
 
-In Claude Code, once `progress.log` exists, use [Monitor](https://code.claude.com/docs/en/tools-reference#monitor-tool) to follow it while the Bash task runs. Use this as the Monitor command to surface iteration milestones without streaming every eval query or description:
+In Claude Code, once `progress.jsonl` exists, use [Monitor](https://code.claude.com/docs/en/tools-reference#monitor-tool) to follow it while the Bash task runs. The file contains only iteration milestones and scores; keep raw diagnostics out of Monitor.
 
 ```bash
 run_dir='<absolute-path-to-run-directory>'
-tail -n +1 -f "$run_dir/progress.log" |
-while IFS= read -r line; do
-  case "$line" in
-    'Iteration '*|'Train: '*|'Test : '*|'Improving description...'*|'Exit reason: '*|'Best score: '*)
-      printf '%s\n' "$line"
-      ;;
-  esac
-done
+tail -n +1 -f "$run_dir/progress.jsonl"
 ```
 
-Summarize meaningful progress for the user. If Monitor is unavailable or times out, periodically check the existing Bash task and its log without restarting the eval. When the Bash task finishes, stop the Monitor if it's still running. Check the Bash exit status: on success, read `results.json`; on failure, check `progress.log` and report the error instead of using partial results.
+Summarize meaningful progress for the user. If Monitor is unavailable or times out, periodically check the existing Bash task and `progress.jsonl` without restarting the eval. After Bash exits, stop Monitor and read `progress.jsonl` once more for any events it hasn't delivered. Use the Bash exit status to decide what to report: on success, read `results.json`; on failure, check `diagnostics.log` for the error and don't use partial results.
 
 This handles the full optimization loop automatically. It splits the eval set into 60% train and 40% held-out test, evaluates the current description (running each query 3 times to get a reliable trigger rate), then calls Claude to propose improvements based on what failed. It re-evaluates each new description on both train and test, iterating up to 5 times. When it's done, it opens an HTML report in the browser showing the results per iteration and returns JSON with `best_description` — selected by test score rather than train score to avoid overfitting.
 
