@@ -1,5 +1,8 @@
+import argparse
 import json
-import sys
+from hashlib import sha256
+from io import BytesIO
+from pathlib import Path
 
 from pypdf import PdfReader
 
@@ -115,8 +118,61 @@ def write_field_info(pdf_path: str, json_output_path: str):
     print(f"Wrote {len(field_info)} fields to {json_output_path}")
 
 
+def load_template_info(template_path, pdf_stream):
+    digest = sha256()
+    for chunk in iter(lambda: pdf_stream.read(1024 * 1024), b""):
+        digest.update(chunk)
+    pdf_stream.seek(0)
+
+    template = json.loads(Path(template_path).read_text(encoding="utf-8"))
+    version = template.get("schema_version") if isinstance(template, dict) else None
+    if type(version) is not int or version != 1:
+        raise ValueError("Unsupported template info format; export a new template JSON.")
+    if template.get("pdf_sha256") != digest.hexdigest():
+        raise ValueError("Template info does not match this PDF; export it for this PDF.")
+    fields = template.get("fields")
+    if not isinstance(fields, list) or not all(isinstance(field, dict) for field in fields):
+        raise ValueError("Invalid fields in template info.")
+    return fields
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Extract field information from a fillable PDF.")
+    parser.add_argument("input_pdf", type=Path)
+    parser.add_argument("output_json", type=Path)
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--export-template-info", action="store_true",
+                       help="Write reusable field information tied to this exact PDF.")
+    modes.add_argument("--reuse-template-info", type=Path, metavar="TEMPLATE_JSON",
+                       help="Reuse field information exported for an identical PDF.")
+    args = parser.parse_args()
+
+    if not (args.export_template_info or args.reuse_template_info):
+        write_field_info(str(args.input_pdf), str(args.output_json))
+        return
+
+    try:
+        if args.reuse_template_info:
+            with args.input_pdf.open("rb") as pdf_stream:
+                field_info = load_template_info(args.reuse_template_info, pdf_stream)
+            output = field_info
+        else:
+            pdf_bytes = args.input_pdf.read_bytes()
+            field_info = get_field_info(PdfReader(BytesIO(pdf_bytes)))
+            output = {
+                "schema_version": 1,
+                "pdf_sha256": sha256(pdf_bytes).hexdigest(),
+                "fields": field_info,
+            }
+
+        # Refuse to overwrite the PDF, the reusable JSON, or any existing output.
+        payload = json.dumps(output, indent=2)
+        with args.output_json.open("x", encoding="utf-8") as f:
+            f.write(payload)
+    except (OSError, ValueError) as exc:
+        parser.exit(1, f"Error: {exc}\n")
+    print(f"Wrote {len(field_info)} fields to {args.output_json}")
+
+
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
-        print("Usage: extract_form_field_info.py [input pdf] [output json]")
-        sys.exit(1)
-    write_field_info(sys.argv[1], sys.argv[2])
+    main()
