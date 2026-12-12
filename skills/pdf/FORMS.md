@@ -1,6 +1,24 @@
 **CRITICAL: You MUST complete these steps in order. Do not skip ahead to writing code.**
 
-If you need to fill out a PDF form, first check to see if the PDF has fillable form fields. Run this script from this file's directory:
+For a PDF you have already confirmed is fillable, export reusable field
+information once if you expect to use that exact template again:
+
+```sh
+python scripts/extract_form_field_info.py <input.pdf> <template_info.json> --export-template-info
+```
+
+On later runs with that PDF and its reusable JSON, replace the fillable check
+and extraction with:
+
+```sh
+python scripts/extract_form_field_info.py <input.pdf> <field_info.json> --reuse-template-info <template_info.json>
+```
+
+This writes the usual field list without re-extracting it. Continue with the
+image conversion step under Fillable fields. You can correct the entries in the exported `fields` list; leave the version and PDF fingerprint unchanged. The filename can differ, but the PDF must be byte-identical. If the
+PDF changes, export new template info. Both options require a new output path.
+
+Otherwise, if you need to fill out a PDF form, first check to see if the PDF has fillable form fields. Run this script from this file's directory:
  `python scripts/check_fillable_fields.py <file.pdf>`, and depending on the result go to either the "Fillable fields" or "Non-fillable fields" and follow those instructions.
 
 # Fillable fields
