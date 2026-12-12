@@ -91,6 +91,11 @@ Then analyze the images to determine the purpose of each form field (make sure t
 ```
 - Run the `fill_fillable_fields.py` script from this file's directory to create a filled-in PDF:
 `python scripts/fill_fillable_fields.py <input pdf> <field_values.json> <output pdf>`
+  If you reused template info above, pass it when filling too so the script
+  can validate against the same field list without extracting it again:
+  `python scripts/fill_fillable_fields.py <input.pdf> <field_values.json> <output.pdf> --reuse-template-info <template_info.json>`.
+  This still checks the requested fields against the PDF and requires a new
+  output path.
 This script will verify that the field IDs and values you provide are valid; if it prints error messages, correct the appropriate fields and try again.
 
 # Non-fillable fields

@@ -118,6 +118,24 @@ def write_field_info(pdf_path: str, json_output_path: str):
     print(f"Wrote {len(field_info)} fields to {json_output_path}")
 
 
+def load_template_info(template_path, pdf_stream):
+    digest = sha256()
+    for chunk in iter(lambda: pdf_stream.read(1024 * 1024), b""):
+        digest.update(chunk)
+    pdf_stream.seek(0)
+
+    template = json.loads(Path(template_path).read_text(encoding="utf-8"))
+    version = template.get("schema_version") if isinstance(template, dict) else None
+    if type(version) is not int or version != 1:
+        raise ValueError("Unsupported template info format; export a new template JSON.")
+    if template.get("pdf_sha256") != digest.hexdigest():
+        raise ValueError("Template info does not match this PDF; export it for this PDF.")
+    fields = template.get("fields")
+    if not isinstance(fields, list) or not all(isinstance(field, dict) for field in fields):
+        raise ValueError("Invalid fields in template info.")
+    return fields
+
+
 def main():
     parser = argparse.ArgumentParser(description="Extract field information from a fillable PDF.")
     parser.add_argument("input_pdf", type=Path)
@@ -134,23 +152,18 @@ def main():
         return
 
     try:
-        pdf_bytes = args.input_pdf.read_bytes()
-        pdf_digest = sha256(pdf_bytes).hexdigest()
         if args.reuse_template_info:
-            template = json.loads(args.reuse_template_info.read_text(encoding="utf-8"))
-            if not isinstance(template, dict) or template.get("schema_version") != 1:
-                raise ValueError("Unsupported template info format; export a new template JSON.")
-            if template.get("pdf_sha256") != pdf_digest:
-                raise ValueError("Template info does not match this PDF; export it for this PDF.")
-            field_info = template.get("fields")
-            if not isinstance(field_info, list) or not all(
-                isinstance(field, dict) for field in field_info
-            ):
-                raise ValueError("Invalid fields in template info.")
+            with args.input_pdf.open("rb") as pdf_stream:
+                field_info = load_template_info(args.reuse_template_info, pdf_stream)
             output = field_info
         else:
+            pdf_bytes = args.input_pdf.read_bytes()
             field_info = get_field_info(PdfReader(BytesIO(pdf_bytes)))
-            output = {"schema_version": 1, "pdf_sha256": pdf_digest, "fields": field_info}
+            output = {
+                "schema_version": 1,
+                "pdf_sha256": sha256(pdf_bytes).hexdigest(),
+                "fields": field_info,
+            }
 
         # Refuse to overwrite the PDF, the reusable JSON, or any existing output.
         payload = json.dumps(output, indent=2)
