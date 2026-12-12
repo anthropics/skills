@@ -36,7 +36,9 @@ def _chart(chart) -> list[str]:
     try:
         if chart.has_title and chart.chart_title.has_text_frame:
             heading += ": " + _one_line(chart.chart_title.text_frame.text)
-        categories = [c.label for c in chart.plots[0].categories]
+        categories = [
+            " / ".join(labels) for labels in chart.plots[0].categories.flattened_labels
+        ]
         series = [(s.name, list(s.values)) for s in chart.series]
     except Exception as e:
         return [
