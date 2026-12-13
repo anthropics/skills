@@ -1,45 +1,38 @@
 ---
 name: pyxel
-description: Build, debug, and verify games made with Pyxel, the retro game engine for Python. Use whenever a task creates, changes, tests, or reviews a Pyxel game, or asks for a retro Python game that should use Pyxel. Do not use for other engines or general Python work.
+description: Create, debug, and playtest Python games made with Pyxel, including Pyxel Cube 3D. Use for game design, controls, timing, sound, pixel-art sprites, animation, effects, backgrounds, tilesets, .pyxres assets, and GLB models and motions in Cube.
 license: MIT
-compatibility: Requires the pyxel-mcp MCP server 1.3.1 or newer (Python 3.11+, installs Pyxel 2.9.6+). Use `uvx --from 'pyxel-mcp>=1.3.1' pyxel-mcp` as the server command.
 metadata:
-  version: "1.4.3"
-  pyxel-mcp: ">=1.3.1"
+  version: "1.7.0"
+  python: ">=3.11"
+  pyxel-mcp: ">=1.7.0"
+  pyxel: ">=3.0.3"
 ---
 
 # Pyxel
 
-Build or change only what the request needs, preserving the existing game's conventions. Verify the result from observed behavior, with effort proportional to the task.
+**Build a game.** Find the decision the player gets to make. Put the cue, the action and its consequence in one playable encounter at the intended resolution. Play a success and a plausible mistake with normal controls. Can the player tell what to try next? Tune that exchange before extending the level. The [design guide](references/design.md) covers camera, timing, feedback and replay. The [Star Bell example](examples/star_bell.py) turns one sprite action into a playable round. For 3D, use the [Cube guide](references/cube.md) for scenes, models and contacts.
 
-## Runtime
+**Change or debug an existing game.** Find its entry point, controls, assets and target Pyxel version. Reproduce the reported behavior. Compare with a nearby case that works and look for the first point where their input, game state or rendering diverges. Use the [playtesting guide](references/playtesting.md) for input schedules, recent frames, line traces and retry checks. Preserve the game's existing style and unaffected behavior.
 
-pyxel-mcp provides eight observation tools. They report facts; judging them is your job.
+**Draw pixel art.** For a new game or new artwork, finish [one representative gameplay frame](references/artwork.md) before producing a set. Replace placeholder shapes with artwork drawn for the target grid. Start with silhouette, proportions, pose and negative space. Shape the light and shadow in clusters. For an outlined style, start with a deliberate one-pixel contour. [Inspect each turn and join](references/artwork.md#finish-the-pixels) at integer zoom. Correct accidental double lines, bumps and gaps. Judge the result at 1× against the actual scenery and in motion.
 
-- `validate` reports syntax errors and recognizable Pyxel code patterns without running the script.
-- `run` drives headless frames with scheduled input, stops on `until`, and captures `state`, `screen_image`, `screen_grid`, or `video`. `screen_image` with `inline: true` returns an image.
-- `pyxel_info` reports versions, bundled examples, and resource URIs.
-- `read_palette`, `read_image`, `read_tilemap`, and `read_audio` inspect the palette, image banks, tilemaps, and rendered audio; `read_image` and `read_tilemap` take `inline=true` to return their renders as images.
-- `diff_frames` compares two captured PNGs.
+Use the project's palette or Pyxel's standard 16 colors unless the user asks otherwise. Reserve the [transparent index](references/pyxel.md#bring-a-transparent-png-into-an-image-bank) for holes in keyed blits. Check [sprites and action sets](references/sprites.md) across poses, time [effects](references/sprites.md#draw-an-effect-around-the-event) to their event, and compose [backgrounds and tilemaps](references/terrain.md) around the playable route.
 
-If tools are missing or `pyxel_info` reports a version below 1.3.1, update the plugin or set the client's MCP command to `uvx --from 'pyxel-mcp>=1.3.1' pyxel-mcp`. Append `install` for setup examples; it only prints instructions. Apply the appropriate registration with this versioned command. Avoid duplicate plugin registrations. Restart the client and recheck `pyxel_info`. While blocked, use focused logic tests plus direct headless Pyxel runs, and report weaker visual and interaction verification.
+**Inspect an asset.** For PNGs, use the [art review tool](references/pyxel.md#review-an-exported-atlas) with Pillow. For Pyxel resources, [inspect the banks locally](references/local.md#inspect-a-resource) or use the [MCP readers](references/pyxel.md#inspect-the-asset-at-the-right-point). For GLB meshes and motion clips use the [Cube tools](references/cube.md#import-a-model-and-play-its-motions). Replay the affected scene when the answer depends on what the player sees or hears.
 
-## Workflow
+## Work with the installed runtime
 
-1. Identify the requested behavior and the existing code and assets it affects. For a new game, choose a playable scope with controls, an objective, and any retry or terminal states its rules need. Ask only when a missing choice materially changes the result.
-2. Implement the change. Follow the project's asset conventions; use code-generated or file-based assets as the task requires.
-3. Run `validate` on changed game code. Fix errors and resolve or explain relevant warnings. Exercise the affected behavior with `run`, using scheduled input and a `random_seed` when randomness matters. Check that it reaches the intended stop without crash, timeout, or unexpected stall; read `log` even when `ok` is true.
-4. Check task-specific state predicates for mechanics and directly inspect captured frames for appearance. A new game needs both; a focused edit needs evidence for the behavior it can affect. Use `screen_image` with `inline: true` to see the frame. Check authored audio through `read_audio`, and listen before judging sound quality. Fix observed defects and repeat affected checks; use focused logic tests when they prove rules more directly.
-5. Report changed files, controls when relevant, verification results, and anything unverified. Distinguish observed behavior from visual or listening judgments.
+Check the game's own dependency before adopting a new API. Run its tests in that environment.
 
-## References
+**With Python and Pyxel alone**, use the [local guide](references/local.md) for installed declarations, examples and a bounded headless replay. The [working check](examples/check_star_bell.py) sends real button edges, tests the score and saves the frames and sprite sheet for review.
 
-- [references/pyxel.md](references/pyxel.md): input, drawing, assets, audio, and determinism. Read for related implementation or diagnosis.
-- [references/design.md](references/design.md): presentation and feedback when creating or polishing games.
-- [references/strict-mode.md](references/strict-mode.md): broader coverage and retained evidence for requested release checks, audits, or proof bundles.
+**With pyxel-mcp**, use `pyxel_info` to check the server and Pyxel versions and find bundled examples. The bundled command is `uvx --from 'pyxel-mcp>=1.7.0' pyxel-mcp`. It installs Pyxel for the server.
 
-## Boundaries
+For an unfamiliar call, ask `lookup_api` for a symbol such as `Image.set` or `cube.Node`. A partial name returns candidates. Look up a match for its declarations. To read a bundled example, append its name from `pyxel_info` to `pyxel://examples/`. To play it, pass its returned file path to `run` so its assets resolve.
 
-- Do not accept a broken frame because state checks passed.
-- Do not require proof bundles, planning files, or tracking files for ordinary edits. Retain them only when requested or needed for continuity on larger work.
-- Do not substitute placeholder shapes for requested sprite art unless primitive geometry is the intended style.
+## Play the change
+
+Test a claim that could fail. Inspect state for a rule, a gameplay frame for appearance and a sequence for timing. With MCP, treat `validate` findings as leads and use `run` on a trusted entry script. If a value vanishes before drawing, [trace the branch](references/playtesting.md#see-what-happened-before-drawing) that changed it. Before sharing gameplay footage, [review the approach, action and aftermath](references/design.md#draw-for-decisions).
+
+When a check fails, fix the cause and replay the same route and its comparison case. Report how to launch or reproduce the result, what you observed and any target behavior still unverified.
