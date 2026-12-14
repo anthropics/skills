@@ -4,13 +4,27 @@
 
 This document provides Python-specific best practices and examples for implementing MCP servers using the MCP Python SDK. It covers server setup, tool registration patterns, input validation with Pydantic, error handling, and complete working examples.
 
+## SDK Version
+
+This guide targets **v2 of the MCP Python SDK** (`mcp` 2.x), which is what `pip install mcp` installs.
+
+```bash
+pip install "mcp>=2,<3" httpx
+```
+
+`httpx` is listed because the examples use it and `mcp` 2.x does not install it.
+
+**Existing v1 projects** pin `mcp<2` or import `mcp.server.fastmcp`. In v1 the server class is `FastMCP` (`from mcp.server.fastmcp import FastMCP`), and that import fails on 2.x. Tell the user once that v2 is the current release, that v1 gets only critical bug fixes and security patches, and that the [migration guide](https://py.sdk.modelcontextprotocol.io/v2/migration/) lists the changes. Then continue with v1 unless they ask to migrate, and use the [v1 documentation](https://py.sdk.modelcontextprotocol.io/v1/) instead of the code in this guide.
+
+The separate `fastmcp` package on PyPI is a different project. This guide does not cover it.
+
 ---
 
 ## Quick Reference
 
 ### Key Imports
 ```python
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 from pydantic import BaseModel, Field, field_validator, ConfigDict
 from typing import Optional, List, Dict, Any
 from enum import Enum
@@ -19,7 +33,7 @@ import httpx
 
 ### Server Initialization
 ```python
-mcp = FastMCP("service_mcp")
+mcp = MCPServer("service_mcp")
 ```
 
 ### Tool Registration Pattern
@@ -32,9 +46,9 @@ async def tool_function(params: InputModel) -> str:
 
 ---
 
-## MCP Python SDK and FastMCP
+## MCP Python SDK and MCPServer
 
-The official MCP Python SDK provides FastMCP, a high-level framework for building MCP servers. It provides:
+The official MCP Python SDK provides `MCPServer`, a high-level framework for building MCP servers. It provides:
 - Automatic description and inputSchema generation from function signatures and docstrings
 - Pydantic model integration for input validation
 - Decorator-based tool registration with `@mcp.tool`
@@ -65,16 +79,16 @@ Use snake_case for tool names (e.g., "search_users", "create_project", "get_chan
 - Use "github_create_issue" instead of just "create_issue"
 - Use "asana_list_tasks" instead of just "list_tasks"
 
-### Tool Structure with FastMCP
+### Tool Structure with MCPServer
 
 Tools are defined using the `@mcp.tool` decorator with Pydantic models for input validation:
 
 ```python
 from pydantic import BaseModel, Field, ConfigDict
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
 # Initialize the MCP server
-mcp = FastMCP("example_mcp")
+mcp = MCPServer("example_mcp")
 
 # Define Pydantic model for input validation
 class ServiceToolInput(BaseModel):
@@ -344,10 +358,10 @@ from typing import Optional, List, Dict, Any
 from enum import Enum
 import httpx
 from pydantic import BaseModel, Field, field_validator, ConfigDict
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
 # Initialize the MCP server
-mcp = FastMCP("example_mcp")
+mcp = MCPServer("example_mcp")
 
 # Constants
 API_BASE_URL = "https://api.example.com/v1"
@@ -473,56 +487,79 @@ if __name__ == "__main__":
 
 ---
 
-## Advanced FastMCP Features
+## Advanced MCPServer Features
 
 ### Context Parameter Injection
 
-FastMCP can automatically inject a `Context` parameter into tools for advanced capabilities like logging, progress reporting, resource reading, and user interaction:
+`MCPServer` injects a `Context` into any tool that declares a parameter of that type. Use it for progress reporting, resource reading, and server configuration:
 
 ```python
-from mcp.server.fastmcp import FastMCP, Context
+import logging
 
-mcp = FastMCP("example_mcp")
+from mcp.server.mcpserver import Context, MCPServer
+
+logger = logging.getLogger(__name__)
+mcp = MCPServer("example_mcp")
 
 @mcp.tool()
 async def advanced_search(query: str, ctx: Context) -> str:
-    '''Advanced tool with context access for logging and progress.'''
+    '''Advanced tool with context access for progress reporting.'''
 
-    # Report progress for long operations
-    await ctx.report_progress(0.25, "Starting search...")
+    # Report progress for long operations: absolute value, then total
+    await ctx.report_progress(25, 100, message="Starting search...")
 
-    # Log information for debugging
-    await ctx.log_info("Processing query", {"query": query, "timestamp": datetime.now()})
+    # Log with the standard logging module. It writes to stderr, so it is safe for stdio servers
+    logger.info("Processing query: %s", query)
 
     # Perform search
     results = await search_api(query)
-    await ctx.report_progress(0.75, "Formatting results...")
+    await ctx.report_progress(75, 100, message="Formatting results...")
 
     # Access server configuration
-    server_name = ctx.fastmcp.name
+    server_name = ctx.mcp_server.name
 
     return format_results(results)
-
-@mcp.tool()
-async def interactive_tool(resource_id: str, ctx: Context) -> str:
-    '''Tool that can request additional input from users.'''
-
-    # Request sensitive information when needed
-    api_key = await ctx.elicit(
-        prompt="Please provide your API key:",
-        input_type="password"
-    )
-
-    # Use the provided key
-    return await api_call(resource_id, api_key)
 ```
 
 **Context capabilities:**
-- `ctx.report_progress(progress, message)` - Report progress for long operations
-- `ctx.log_info(message, data)` / `ctx.log_error()` / `ctx.log_debug()` - Logging
-- `ctx.elicit(prompt, input_type)` - Request input from users
-- `ctx.fastmcp.name` - Access server configuration
+- `ctx.report_progress(progress, total, message=...)` - Report progress for long operations
+- `ctx.mcp_server.name` - Access server configuration
 - `ctx.read_resource(uri)` - Read MCP resources
+- `ctx.request_context.lifespan_context` - Access lifespan resources (see below)
+
+Do not use `ctx.info()`, `ctx.debug()`, `ctx.warning()`, `ctx.error()` or `ctx.log()` in new code. They are deprecated and warn on every call.
+
+### Asking the User for Input
+
+To ask the user a question during a tool call, declare a parameter that a resolver fills. The resolver returns `Elicit(message, schema)`, and the schema is a Pydantic model with primitive fields only:
+
+```python
+from typing import Annotated
+
+from pydantic import BaseModel, Field
+from mcp.server.mcpserver import AcceptedElicitation, Elicit, ElicitationResult, Resolve
+
+class ConfirmDelete(BaseModel):
+    confirm: bool = Field(description="Set to true to delete the project")
+
+def ask_to_confirm(project_id: str) -> Elicit[ConfirmDelete]:
+    '''Resolvers receive tool arguments by name.'''
+    return Elicit(f"Delete project {project_id}?", ConfirmDelete)
+
+@mcp.tool()
+async def delete_project(
+    project_id: str,
+    answer: Annotated[ElicitationResult[ConfirmDelete], Resolve(ask_to_confirm)],
+) -> str:
+    '''Delete a project after the user confirms.'''
+    if not isinstance(answer, AcceptedElicitation) or not answer.data.confirm:
+        return "Cancelled: the project was not deleted."
+    return await api_delete(project_id)
+```
+
+- The `answer` parameter is not part of the tool's input schema, so the model never fills it
+- Resolvers work with every protocol version. A direct `await ctx.elicit(...)` fails on connections that use protocol version 2026-07-28 or later
+- Never ask for passwords, API keys or other secrets this way. Read them from environment variables
 
 ### Resource Registration
 
@@ -553,7 +590,7 @@ async def get_setting(key: str, ctx: Context) -> str:
 
 ### Structured Output Types
 
-FastMCP supports multiple return types beyond strings:
+`MCPServer` supports multiple return types beyond strings:
 
 ```python
 from typing import TypedDict
@@ -568,7 +605,7 @@ class UserData(TypedDict):
 
 @mcp.tool()
 async def get_user_typed(user_id: str) -> UserData:
-    '''Returns structured data - FastMCP handles serialization.'''
+    '''Returns structured data - MCPServer handles serialization.'''
     return {"id": user_id, "name": "John Doe", "email": "john@example.com"}
 
 # Pydantic models for complex validation
@@ -591,34 +628,36 @@ async def get_user_detailed(user_id: str) -> DetailedUser:
 Initialize resources that persist across requests:
 
 ```python
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 @asynccontextmanager
-async def app_lifespan():
+async def app_lifespan(server: MCPServer) -> AsyncIterator[Dict[str, Any]]:
     '''Manage resources that live for the server's lifetime.'''
     # Initialize connections, load config, etc.
     db = await connect_to_database()
     config = load_configuration()
 
-    # Make available to all tools
-    yield {"db": db, "config": config}
+    try:
+        # Make available to all tools
+        yield {"db": db, "config": config}
+    finally:
+        # Cleanup on shutdown
+        await db.close()
 
-    # Cleanup on shutdown
-    await db.close()
-
-mcp = FastMCP("example_mcp", lifespan=app_lifespan)
+mcp = MCPServer("example_mcp", lifespan=app_lifespan)
 
 @mcp.tool()
 async def query_data(query: str, ctx: Context) -> str:
     '''Access lifespan resources through context.'''
-    db = ctx.request_context.lifespan_state["db"]
+    db = ctx.request_context.lifespan_context["db"]
     results = await db.query(query)
     return format_results(results)
 ```
 
 ### Transport Options
 
-FastMCP supports two main transport mechanisms:
+`MCPServer` supports two main transport mechanisms:
 
 ```python
 # stdio transport (for local tools) - default
@@ -627,7 +666,7 @@ if __name__ == "__main__":
 
 # Streamable HTTP transport (for remote servers)
 if __name__ == "__main__":
-    mcp.run(transport="streamable_http", port=8000)
+    mcp.run(transport="streamable-http", host="127.0.0.1", port=8000)
 ```
 
 **Transport selection:**
@@ -697,7 +736,7 @@ Before finalizing your Python MCP server implementation, ensure:
 - [ ] Pydantic models handle input validation (no manual validation needed)
 
 ### Advanced Features (where applicable)
-- [ ] Context injection used for logging, progress, or elicitation
+- [ ] Context injection used for progress, and resolvers used for elicitation
 - [ ] Resources registered for appropriate data endpoints
 - [ ] Lifespan management implemented for persistent connections
 - [ ] Structured output types used (TypedDict, Pydantic models)
