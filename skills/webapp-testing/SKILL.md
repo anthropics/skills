@@ -6,7 +6,7 @@ license: Complete terms in LICENSE.txt
 
 # Web Application Testing
 
-To test local web applications, write native Python Playwright scripts.
+To test local web applications, write native Python Playwright scripts. If the project is JavaScript or TypeScript, or the user asks for it, write TypeScript instead (see [TypeScript](#typescript)).
 
 **Helper Scripts Available**:
 - `scripts/with_server.py` - Manages server lifecycle (supports multiple servers)
@@ -88,9 +88,34 @@ with sync_playwright() as p:
 - Use descriptive selectors: `text=`, `role=`, CSS selectors, or IDs
 - Add appropriate waits: `page.wait_for_selector()` or `page.wait_for_timeout()`
 
+## TypeScript
+
+The same approach works with Playwright for Node.js. `scripts/with_server.py` runs any command, so it starts servers for TypeScript scripts too.
+
+Requires Node.js 22.18+ or 23.6+, which run TypeScript files directly (types are stripped, not checked). Use the `.mts` extension so top-level `await` works whether or not the project sets `"type": "module"`. Install Playwright where the script can resolve it, such as the project or a scratch directory holding the script:
+
+```bash
+npm install playwright && npx playwright install chromium
+python scripts/with_server.py --server "npm run dev" --port 5173 -- node your_automation.mts
+```
+
+```ts
+import { chromium } from 'playwright';
+
+const browser = await chromium.launch(); // headless by default
+const page = await browser.newPage();
+await page.goto('http://localhost:5173');
+await page.waitForLoadState('networkidle'); // CRITICAL: Wait for JS to execute
+// ... your automation logic
+await browser.close();
+```
+
+Method names are camelCase (`wait_for_load_state` becomes `waitForLoadState`) and every call is awaited.
+
 ## Reference Files
 
 - **examples/** - Examples showing common patterns:
   - `element_discovery.py` - Discovering buttons, links, and inputs on a page
   - `static_html_automation.py` - Using file:// URLs for local HTML
   - `console_logging.py` - Capturing console logs during automation
+  - Each example also has a TypeScript version with the same name and a `.mts` extension
