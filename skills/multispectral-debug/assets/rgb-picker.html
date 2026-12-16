@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RGB Image Picker</title>
+<style>
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: #f5f3ef; color: #2c2525; font: 15px/1.5 Inter, system-ui, sans-serif; }
+  main { max-width: 1440px; margin: auto; padding: 24px clamp(12px, 3vw, 36px); }
+  h1 { margin: 0; font-size: clamp(24px, 4vw, 36px); }
+  h2 { margin: 0 0 8px; font-size: 17px; overflow-wrap: anywhere; }
+  p { margin: 6px 0; }
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin: 16px 0; }
+  button, select { padding: 6px 10px; border: 1px solid #b9aaa2; border-radius: 6px; background: white; color: inherit; font: inherit; }
+  button:not(:disabled) { cursor: pointer; }
+  button[aria-pressed="true"] { background: #d7eef5; border-color: #377386; }
+  :focus-visible { outline: 3px solid #963f56; outline-offset: 2px; }
+  .muted { color: #685c57; }
+  #status { color: #963f56; }
+  #panels, .charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  #panels[data-single] { grid-template-columns: minmax(0, 740px); }
+  article, #region-results { min-width: 0; padding: 12px; border: 1px solid #e1d5d0; border-radius: 9px; background: white; }
+  .image { position: relative; cursor: crosshair; }
+  canvas { display: block; width: 100%; height: auto; }
+  .region-mode .image canvas { touch-action: none; user-select: none; }
+  .marker, .selection { position: absolute; pointer-events: none; }
+  .marker { width: 14px; height: 14px; border: 2px solid white; box-shadow: 0 0 0 1px #262021; border-radius: 50%; transform: translate(-50%, -50%); }
+  .marker.pinned { border-color: #65d8ff; }
+  .selection { border: 2px solid #377386; background: #65d8ff33; }
+  .readout { display: flex; align-items: center; gap: 8px; margin: 9px 0 0; }
+  .swatch { width: 28px; height: 28px; flex: 0 0 auto; border: 1px solid #998a83; border-radius: 4px; }
+  #point-results, #region-results { margin-top: 14px; font-variant-numeric: tabular-nums; }
+  .charts { grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); margin-top: 12px; }
+  figure { margin: 0; min-width: 0; }
+  .key-a { color: #983042; }
+  .key-b { color: #255e82; }
+  @media (max-width: 520px) {
+    #panels { gap: 6px; }
+    article { padding: 6px; }
+    .readout { align-items: flex-start; font-size: 12px; }
+    .swatch { width: 18px; height: 18px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>RGB Image Picker</h1>
+  <p class="muted">Open one image to sample colors, or two aligned images of the same size to compare. Files stay in this browser. Transparent areas are composited onto white.</p>
+  <div class="toolbar">
+    <button type="button" id="choose-a">Open image A</button>
+    <button type="button" id="choose-b" disabled>Open image B</button>
+    <button type="button" id="remove-b" hidden>Remove image B</button>
+    <input type="file" id="file-a" accept="image/*" hidden>
+    <input type="file" id="file-b" accept="image/*" hidden>
+    <label>Sample size
+      <select id="size">
+        <option value="1" selected>1 pixel</option>
+        <option value="9">9 × 9</option>
+        <option value="25">25 × 25</option>
+        <option value="51">51 × 51</option>
+      </select>
+    </label>
+    <button type="button" id="pin" disabled>Pin current point</button>
+    <button type="button" id="unpin" hidden>Clear pinned point</button>
+    <button type="button" id="region-mode" aria-pressed="false" disabled>Select region</button>
+    <button type="button" id="clear-region" hidden>Clear region</button>
+  </div>
+  <p id="status" role="status"></p>
+  <div id="panels" data-single hidden></div>
+  <section id="point-results" aria-label="Point measurements" hidden>
+    <p id="point" aria-live="polite"></p>
+    <p id="point-comparison"></p>
+  </section>
+  <section id="region-results" hidden>
+    <h2>Region statistics</h2>
+    <p id="region-summary"></p>
+    <p id="region-medians"></p>
+    <p class="muted"><span class="key-a">A is burgundy</span><span class="key-b" id="key-b">, B is dashed blue</span>. Histograms show the percentage of selected pixels per 8-value bin.</p>
+    <div class="charts">
+      <figure><figcaption>Red</figcaption><canvas width="480" height="160" role="img" aria-label="Red histogram"></canvas></figure>
+      <figure><figcaption>Green</figcaption><canvas width="480" height="160" role="img" aria-label="Green histogram"></canvas></figure>
+      <figure><figcaption>Blue</figcaption><canvas width="480" height="160" role="img" aria-label="Blue histogram"></canvas></figure>
+    </div>
+  </section>
+</main>
+<template id="panel-template">
+  <article hidden>
+    <h2></h2>
+    <div class="image">
+      <canvas tabindex="0"></canvas>
+      <span class="marker" hidden></span>
+      <span class="marker pinned" hidden></span>
+      <span class="selection" hidden></span>
+    </div>
+    <p class="readout"><span class="swatch"></span><span class="color"></span></p>
+  </article>
+</template>
+<script>
+"use strict";
+
+const byId = id => document.getElementById(id);
+const main = document.querySelector("main");
+const panels = ["A", "B"].map(label => {
+  const element = byId("panel-template").content.firstElementChild.cloneNode(true);
+  const canvas = element.querySelector("canvas");
+  canvas.setAttribute("aria-label", "Image " + label + ". Arrow keys move the sample point.");
+  byId("panels").append(element);
+  return {
+    label, element, canvas, context: canvas.getContext("2d", {willReadFrequently: true}),
+    input: byId("file-" + label.toLowerCase()), image: null, loadId: 0,
+    title: element.querySelector("h2"), color: element.querySelector(".color"),
+    swatch: element.querySelector(".swatch"), marker: element.querySelector(".marker"),
+    pinnedMarker: element.querySelector(".pinned"), box: element.querySelector(".selection")
+  };
+});
+const [first, second] = panels;
+const charts = [...document.querySelectorAll(".charts canvas")];
+let point = [0, 0];
+let pinned = null;
+let region = null;
+let drag = null;
+
+const activePanels = () => panels.filter(panel => panel.image);
+const regionMode = () => byId("region-mode").getAttribute("aria-pressed") === "true";
+const formatRgb = rgb => rgb.join(", ");
+
+function sizeMatches(a, b) {
+  return a.naturalWidth === b.naturalWidth && a.naturalHeight === b.naturalHeight;
+}
+
+function clearSecond() {
+  second.loadId++;
+  second.image = null;
+  second.element.hidden = true;
+  second.canvas.width = 1;
+  second.canvas.height = 1;
+}
+
+async function openImage(panel, file) {
+  const loadId = ++panel.loadId;
+  const url = URL.createObjectURL(file);
+  const image = new Image();
+  try {
+    image.src = url;
+    await image.decode();
+  } catch {
+    if (loadId === panel.loadId) byId("status").textContent = "Could not read " + file.name + ".";
+    return;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+  if (loadId !== panel.loadId) return;
+  if (panel === second && !sizeMatches(first.image, image)) {
+    byId("status").textContent = "Image B must match image A's dimensions (" +
+      first.canvas.width + " × " + first.canvas.height + ").";
+    return;
+  }
+  byId("status").textContent = "";
+  if (panel === first && second.image && !sizeMatches(image, second.image)) {
+    clearSecond();
+    byId("status").textContent = "Image B was removed because its size differs from the new image A.";
+  }
+  const width = image.naturalWidth;
+  const height = image.naturalHeight;
+  panel.canvas.width = width;
+  panel.canvas.height = height;
+  panel.context.fillStyle = "#fff";
+  panel.context.fillRect(0, 0, width, height);
+  panel.context.drawImage(image, 0, 0);
+  panel.image = image;
+  panel.title.textContent = panel.label + " · " + file.name + " · " + width + " × " + height;
+  panel.element.hidden = false;
+  resetMeasurements();
+}
+
+function resetMeasurements() {
+  byId("panels").hidden = false;
+  byId("panels").toggleAttribute("data-single", !second.image);
+  byId("choose-b").disabled = false;
+  byId("remove-b").hidden = !second.image;
+  byId("pin").disabled = false;
+  byId("region-mode").disabled = false;
+  pinned = null;
+  byId("unpin").hidden = true;
+  clearRegion();
+  setPoint(Math.floor(first.canvas.width / 2), Math.floor(first.canvas.height / 2));
+}
+
+function imagePoint(canvas, event) {
+  const rect = canvas.getBoundingClientRect();
+  const x = Math.floor((event.clientX - rect.left) * canvas.width / rect.width);
+  const y = Math.floor((event.clientY - rect.top) * canvas.height / rect.height);
+  return [Math.max(0, Math.min(canvas.width - 1, x)), Math.max(0, Math.min(canvas.height - 1, y))];
+}
+
+function rgbCounts(panel, x, y, width, height) {
+  const pixels = panel.context.getImageData(x, y, width, height).data;
+  const counts = Array.from({length: 3}, () => new Uint32Array(256));
+  for (let i = 0; i < pixels.length; i += 4) {
+    counts[0][pixels[i]]++;
+    counts[1][pixels[i + 1]]++;
+    counts[2][pixels[i + 2]]++;
+  }
+  return counts;
+}
+
+function histogramMedian(counts, total) {
+  const low = Math.floor((total - 1) / 2);
+  const high = Math.floor(total / 2);
+  let n = 0;
+  let lower;
+  for (let value = 0; value < counts.length; value++) {
+    n += counts[value];
+    if (n > low && lower === undefined) lower = value;
+    if (n > high) return (lower + value) / 2;
+  }
+}
+
+function readPoint(panel, [x, y]) {
+  const radius = (Number(byId("size").value) - 1) / 2;
+  const left = Math.max(0, x - radius);
+  const top = Math.max(0, y - radius);
+  const width = Math.min(panel.canvas.width, x + radius + 1) - left;
+  const height = Math.min(panel.canvas.height, y + radius + 1) - top;
+  return rgbCounts(panel, left, top, width, height).map(counts => histogramMedian(counts, width * height));
+}
+
+function rgbToLab(rgb) {
+  const [r, g, b] = rgb.map(value => {
+    const channel = value / 255;
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  const xyz = [
+    (0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / 0.95047,
+    0.2126729 * r + 0.7151522 * g + 0.0721750 * b,
+    (0.0193339 * r + 0.1191920 * g + 0.9503041 * b) / 1.08883
+  ];
+  const [x, y, z] = xyz.map(v => v > (6 / 29) ** 3 ? Math.cbrt(v) : v / (3 * (6 / 29) ** 2) + 4 / 29);
+  return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+}
+
+function moveMarker(marker, canvas, location) {
+  marker.hidden = !location;
+  if (!location) return;
+  marker.style.left = ((location[0] + 0.5) * 100 / canvas.width) + "%";
+  marker.style.top = ((location[1] + 0.5) * 100 / canvas.height) + "%";
+}
+
+function setPoint(x, y) {
+  if (!first.image) return;
+  x = Math.max(0, Math.min(first.canvas.width - 1, x));
+  y = Math.max(0, Math.min(first.canvas.height - 1, y));
+  point = [x, y];
+  const values = activePanels().map(panel => {
+    const rgb = readPoint(panel, point);
+    const lab = rgbToLab(rgb);
+    panel.color.textContent = "RGB " + formatRgb(rgb) + " · Lab " + lab.map(value => value.toFixed(1)).join(", ");
+    panel.swatch.style.backgroundColor = "rgb(" + formatRgb(rgb) + ")";
+    moveMarker(panel.marker, panel.canvas, point);
+    moveMarker(panel.pinnedMarker, panel.canvas, pinned);
+    return {panel, rgb, lab};
+  });
+  const [a, b] = values;
+  const delta = b ? " · B − A ΔRGB (" + formatRgb(b.rgb.map((value, i) => value - a.rgb[i])) +
+    ") · ΔL* " + (b.lab[0] - a.lab[0]).toFixed(1) : "";
+  byId("point-results").hidden = false;
+  byId("point").textContent = "(" + x + ", " + y + ")" + delta;
+  byId("point-comparison").textContent = pinned
+    ? "Pinned (" + pinned.join(", ") + ") → current point · " + values.map(({panel, rgb}) =>
+      panel.label + " RGB (" + formatRgb(readPoint(panel, pinned)) + ") → (" + formatRgb(rgb) + ")").join(" · ")
+    : "";
+}
+
+function regionBounds(a, b) {
+  return {x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]),
+    width: Math.abs(a[0] - b[0]) + 1, height: Math.abs(a[1] - b[1]) + 1};
+}
+
+function drawSelection(bounds) {
+  for (const {canvas, box} of activePanels()) {
+    box.hidden = !bounds;
+    if (!bounds) continue;
+    box.style.left = bounds.x * 100 / canvas.width + "%";
+    box.style.top = bounds.y * 100 / canvas.height + "%";
+    box.style.width = bounds.width * 100 / canvas.width + "%";
+    box.style.height = bounds.height * 100 / canvas.height + "%";
+  }
+}
+
+function clearRegion() {
+  region = null;
+  drag = null;
+  drawSelection(null);
+  byId("clear-region").hidden = true;
+  byId("region-results").hidden = true;
+}
+
+function drawHistogram(canvas, channels, pixelCount) {
+  const ctx = canvas.getContext("2d");
+  const left = 48, top = 12, right = canvas.width - 15, bottom = canvas.height - 28;
+  const series = channels.map(channel => {
+    const bins = new Uint32Array(32);
+    channel.forEach((count, value) => { bins[Math.floor(value / 8)] += count; });
+    return bins;
+  });
+  const maximum = Math.max(...series.flatMap(bins => Array.from(bins)));
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.font = "13px system-ui, sans-serif";
+  ctx.textAlign = "right";
+  ctx.textBaseline = "middle";
+  for (const fraction of [0, 0.5, 1]) {
+    const y = bottom - fraction * (bottom - top);
+    ctx.fillStyle = "#e4d9d6";
+    ctx.fillRect(left, y, right - left, 1);
+    ctx.fillStyle = "#554949";
+    ctx.fillText((fraction * maximum * 100 / pixelCount).toFixed(1) + "%", left - 4, y);
+  }
+  ctx.textAlign = "center";
+  for (const value of [0, 64, 128, 192, 255]) {
+    ctx.fillText(String(value), left + (right - left) * value / 255, bottom + 16);
+  }
+  series.forEach((bins, index) => {
+    ctx.strokeStyle = index ? "#255e82" : "#983042";
+    ctx.setLineDash(index ? [5, 4] : []);
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(left, bottom);
+    bins.forEach((count, i) => {
+      const y = bottom - (bottom - top) * count / maximum;
+      ctx.lineTo(left + (right - left) * i / bins.length, y);
+      ctx.lineTo(left + (right - left) * (i + 1) / bins.length, y);
+    });
+    ctx.lineTo(right, bottom);
+    ctx.stroke();
+  });
+  ctx.setLineDash([]);
+}
+
+function showRegion() {
+  const {x, y, width, height} = region;
+  const total = width * height;
+  const values = activePanels().map(panel => ({label: panel.label, counts: rgbCounts(panel, x, y, width, height)}));
+  byId("region-summary").textContent = "(" + x + ", " + y + ") · " + width + " × " + height + " · " + total + " pixels";
+  byId("region-medians").textContent = values.map(({label, counts}) =>
+    label + " median RGB (" + formatRgb(counts.map(channel => histogramMedian(channel, total))) + ")").join(" · ");
+  byId("key-b").hidden = !second.image;
+  charts.forEach((chart, channel) => drawHistogram(chart, values.map(value => value.counts[channel]), total));
+  byId("region-results").hidden = false;
+  byId("clear-region").hidden = false;
+}
+
+for (const panel of panels) {
+  const {canvas, input, label} = panel;
+  byId("choose-" + label.toLowerCase()).addEventListener("click", () => input.click());
+  input.addEventListener("change", () => {
+    const [file] = input.files;
+    input.value = "";
+    if (file) openImage(panel, file);
+  });
+  canvas.addEventListener("click", event => {
+    if (!regionMode()) setPoint(...imagePoint(canvas, event));
+  });
+  canvas.addEventListener("keydown", event => {
+    const step = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]}[event.key];
+    if (!step) return;
+    event.preventDefault();
+    setPoint(point[0] + step[0], point[1] + step[1]);
+  });
+  canvas.addEventListener("pointerdown", event => {
+    if (!regionMode() || drag || event.button !== 0) return;
+    const start = imagePoint(canvas, event);
+    drag = {canvas, id: event.pointerId, start};
+    canvas.setPointerCapture(event.pointerId);
+    drawSelection(regionBounds(start, start));
+  });
+  canvas.addEventListener("pointermove", event => {
+    if (drag?.canvas !== canvas || drag.id !== event.pointerId) return;
+    drawSelection(regionBounds(drag.start, imagePoint(canvas, event)));
+  });
+  canvas.addEventListener("pointerup", event => {
+    if (drag?.canvas !== canvas || drag.id !== event.pointerId) return;
+    region = regionBounds(drag.start, imagePoint(canvas, event));
+    drag = null;
+    drawSelection(region);
+    showRegion();
+  });
+  canvas.addEventListener("lostpointercapture", event => {
+    if (drag?.canvas !== canvas || drag.id !== event.pointerId) return;
+    drag = null;
+    drawSelection(region);
+  });
+}
+
+byId("remove-b").addEventListener("click", () => {
+  clearSecond();
+  byId("status").textContent = "";
+  resetMeasurements();
+});
+byId("size").addEventListener("change", () => setPoint(...point));
+byId("pin").addEventListener("click", () => {
+  pinned = point.slice();
+  byId("unpin").hidden = false;
+  setPoint(...point);
+});
+byId("unpin").addEventListener("click", () => {
+  pinned = null;
+  byId("unpin").hidden = true;
+  setPoint(...point);
+});
+byId("region-mode").addEventListener("click", event => {
+  const enabled = !regionMode();
+  event.currentTarget.setAttribute("aria-pressed", String(enabled));
+  event.currentTarget.textContent = enabled ? "Switch to point sampling" : "Select region";
+  main.classList.toggle("region-mode", enabled);
+});
+byId("clear-region").addEventListener("click", clearRegion);
+</script>
+</body>
+</html>
