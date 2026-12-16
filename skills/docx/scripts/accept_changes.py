@@ -7,7 +7,12 @@ import argparse
 import logging
 import shutil
 import subprocess
+import sys
 from pathlib import Path
+
+# Isolated Python omits the script directory. Load the bundled helpers from here.
+if sys.flags.isolated:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from office.soffice import get_soffice_env
 
