@@ -16,6 +16,12 @@ Make this folder available to an Agent Skills-compatible client. Attach the base
 
 Include the relevant intermediate images, settings, and versions when asking for attribution. With only two final images, ask for the location and pattern of the change and the next evidence to collect.
 
+## Use the offline RGB picker
+
+Download [rgb-picker.html](assets/rgb-picker.html) and open it in a browser. Open one local image to sample colors or add a second aligned image of the same size. Click either image to compare the same coordinates. You can move the point with the arrow keys, pin a point for comparison, or select a region to see RGB medians and channel histograms. The tool displays RGB, Lab, and B − A differences. Larger sample sizes compare the channel medians of the two neighborhoods.
+
+The HTML has no embedded images, external dependencies, or network requests. It composites transparency onto white. Sampling stays in the browser and does not write files. Give the original images and coordinates to the Agent if you want it to reproduce or investigate a measurement.
+
 ## Run the RGB tool directly
 
 Use Python with Pillow and NumPy. From this folder, run the following commands after replacing the image names with your inputs.
