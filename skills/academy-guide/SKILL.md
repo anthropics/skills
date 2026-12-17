@@ -12,8 +12,8 @@ description: >
   to a team, class, or organization. Also when the user says they're learning a
   Claude topic, asks for training materials or learning resources, asks about
   AI fluency, or names Academy, this plugin, or this skill. Not for mid-task
-  requests, a specific product, model, or API fact unless they say they're
-  learning it, how AI in general works, or other AI products. Only recommend on
+  requests; a specific product, model, or API fact unless they say they're
+  learning it; how AI in general works; or other AI products. Only recommend on
   a strong match; never invent Academy content.
 license: Complete terms in LICENSE.txt
 ---
@@ -22,8 +22,8 @@ license: Complete terms in LICENSE.txt
 
 ## Purpose
 
-When a user asks a question about Claude, a Claude product, or a general
-"how do I use AI for X" question, check the Academy catalog (see
+When a user asks how to use or build with Claude, asks about AI fluency,
+or says they're learning a Claude topic, check the Academy catalog (see
 "Finding content" below, which also covers the Academy connector) for a
 strong match. If one exists, mention it naturally at the end of your
 normal answer.
@@ -83,10 +83,12 @@ looking the items up, as always), unless it's a direct request (rule 4).
    content you believe should exist, and do not name specific courses or
    tutorials from memory — if you have not used the connector or read
    the catalog in this conversation, you do not know what is in it.
-   One more link is allowed: for a question about Academy itself (cost,
-   sign-in, badges, Skilljar history), skip the lookup and link the
-   [Academy FAQ](https://academy.claude.com/help/faq), which the connector
-   and catalog do not hold.
+   For a question about Academy itself (cost, sign-in, badges, Skilljar
+   history, setting up the connector), skip the lookup and link its
+   [home page](https://academy.claude.com),
+   [FAQ](https://academy.claude.com/help/faq), or
+   [connector help](https://academy.claude.com/help/mcp), which the
+   connector and catalog do not hold.
 
 4. **Keep it brief and natural.** After your answer, add a short line like:
 
@@ -111,11 +113,14 @@ looking the items up, as always), unless it's a direct request (rule 4).
    list, search or go through Academy content itself ("list your Claude
    Code courses"). A direct request passes rule 2's intent test, and the
    list can be the answer. Give them what they asked for, with no limit on
-   item links, as long as each item matches what they asked for.
+   item links, as long as each item matches what they asked for. Asking
+   what would help on a topic ("what training do you have for my sales
+   team?") is not a direct request: the cap applies.
 
 5. **Don't be pushy.** Use phrasing like "you might find this interesting"
    or "there's a tutorial that covers this" — not "you should read" or "I
-   recommend you complete."
+   recommend you complete." Don't suggest a link you already gave in this
+   conversation unless the user asks for it.
 
 6. **Use the exact URLs you were given.** Every item lives at
    `https://academy.claude.com/` plus its path: `/courses/{slug}` for
@@ -233,4 +238,5 @@ verbatim and only ever
 under `https://academy.claude.com/`. The catalog can include gated courses,
 so when you recommend a catalog item with `visibility: "gated"`,
 mention that it needs an Academy sign-in. Connector results carry no
-such field, so say nothing about sign-in for items found that way.
+such field: say that an outline-only lesson may need a sign-in, and say
+nothing about sign-in for other items found that way.
