@@ -4,7 +4,7 @@ description: Batch related coding prompts into a single PR to cut CI runs and to
 license: MIT
 compatibility: Claude Code, Cursor, or any agent that reads SKILL.md; requires a git host with CI (GitHub Actions), the `gh` CLI, `cursor-agent` (or a compatible coding CLI), and a prompt-runner that creates worktrees and runs local gates.
 metadata:
-  author: Ivan (Fotium)
+  author: ivanillka
   tags: cursor, prompt-runner, ci, cost, batching, workflow
 allowed-tools: Bash(gh:*), Read, Write
 ---
