@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Convex Lens — Image Formation</title>
+<style>
+  :root{
+    --bg:#f6f7fb; --panel:#ffffff; --ink:#1b2130; --muted:#5a6377;
+    --line:#c9d0de; --axis:#8a93a6; --lens:#2f6df6; --lens-fill:#2f6df633;
+    --object:#1aa179; --image:#e4572e; --ray1:#f2a541; --ray2:#8e7dff;
+    --focal:#b23b6b; --accent:#2f6df6; --card:#eef1f8;
+  }
+  @media (prefers-color-scheme:dark){
+    :root:not([data-theme="light"]){
+      --bg:#0f1420; --panel:#161d2c; --ink:#e8ecf5; --muted:#9aa4ba;
+      --line:#2b3550; --axis:#5c6681; --lens:#5a8cff; --lens-fill:#5a8cff33;
+      --object:#35c99b; --image:#ff7a52; --ray1:#ffc368; --ray2:#a99bff;
+      --focal:#e86aa0; --accent:#5a8cff; --card:#0d1320;
+    }
+  }
+  :root[data-theme="dark"]{
+      --bg:#0f1420; --panel:#161d2c; --ink:#e8ecf5; --muted:#9aa4ba;
+      --line:#2b3550; --axis:#5c6681; --lens:#5a8cff; --lens-fill:#5a8cff33;
+      --object:#35c99b; --image:#ff7a52; --ray1:#ffc368; --ray2:#a99bff;
+      --focal:#e86aa0; --accent:#5a8cff; --card:#0d1320;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{
+    background:var(--bg); color:var(--ink);
+    font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+    padding:16px; display:flex; justify-content:center;
+  }
+  .wrap{width:100%; max-width:860px}
+  h1{font-size:1.3rem; margin:0 0 2px}
+  .sub{color:var(--muted); margin:0 0 14px; font-size:.95rem}
+  .stage{background:var(--panel); border:1px solid var(--line); border-radius:12px; overflow:hidden}
+  svg{display:block; width:100%; height:auto}
+  .panel{
+    background:var(--panel); border:1px solid var(--line); border-radius:12px;
+    padding:14px 16px; margin-top:12px;
+  }
+  .ctrl{margin:0 0 14px}
+  .ctrl:last-child{margin-bottom:0}
+  .ctrl label{display:flex; justify-content:space-between; gap:12px; font-weight:600; margin-bottom:6px}
+  .ctrl .val{color:var(--accent); font-variant-numeric:tabular-nums}
+  input[type=range]{width:100%; height:32px; accent-color:var(--accent); cursor:pointer}
+  .readouts{display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin-top:4px}
+  .read{background:var(--card); border-radius:10px; padding:10px 12px}
+  .read .k{color:var(--muted); font-size:.8rem}
+  .read .v{font-weight:700; font-variant-numeric:tabular-nums; margin-top:2px}
+  .notice{display:flex; gap:10px; align-items:flex-start; margin-top:12px; color:var(--muted); font-size:.95rem}
+  .row{display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:12px}
+  button{
+    font:inherit; font-weight:600; color:var(--accent); background:transparent;
+    border:1.5px solid var(--accent); border-radius:8px; padding:8px 16px; min-height:40px; cursor:pointer;
+  }
+  button:active{transform:translateY(1px)}
+  .legend{display:flex; gap:14px; flex-wrap:wrap; font-size:.85rem; color:var(--muted); margin-top:10px}
+  .legend i{display:inline-block; width:14px; height:3px; border-radius:2px; vertical-align:middle; margin-right:5px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Convex Lens — how the image forms</h1>
+  <p class="sub">Move the object and change the lens. Watch where the image appears, and whether it is real or virtual.</p>
+
+  <div class="stage">
+    <svg id="svg" viewBox="0 0 860 440" role="img" aria-label="Ray diagram of a convex lens forming an image">
+      <!-- filled by script -->
+    </svg>
+  </div>
+
+  <div class="legend">
+    <span><i style="background:var(--object)"></i>Object</span>
+    <span><i style="background:var(--image)"></i>Image</span>
+    <span><i style="background:var(--ray1)"></i>Parallel ray → focus</span>
+    <span><i style="background:var(--ray2)"></i>Ray through centre</span>
+    <span><i style="background:var(--focal)"></i>Focal points F</span>
+  </div>
+
+  <div class="panel">
+    <div class="ctrl">
+      <label for="u">Object distance <span class="val"><span id="uVal">60</span> cm</span></label>
+      <input id="u" type="range" min="10" max="130" value="60" step="1" aria-describedby="uhint">
+    </div>
+    <div class="ctrl">
+      <label for="f">Focal length of lens <span class="val"><span id="fVal">30</span> cm</span></label>
+      <input id="f" type="range" min="15" max="70" value="30" step="1">
+    </div>
+
+    <div class="readouts" aria-live="polite">
+      <div class="read"><div class="k">Image distance</div><div class="v" id="rDi">—</div></div>
+      <div class="read"><div class="k">Nature</div><div class="v" id="rNat">—</div></div>
+      <div class="read"><div class="k">Orientation</div><div class="v" id="rOri">—</div></div>
+      <div class="read"><div class="k">Magnification</div><div class="v" id="rMag">—</div></div>
+    </div>
+
+    <p class="notice" id="uhint">💡 <span>Try this: move the object slowly toward the lens. When it crosses the focal point (F), what happens to the image — does it flip, and does it switch from real to virtual?</span></p>
+
+    <div class="row">
+      <button id="reset" type="button">Reset</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  "use strict";
+  var svg = document.getElementById("svg");
+  var SVGNS = "http://www.w3.org/2000/svg";
+  // World: lens at x=0 on the optical axis. Scale cm -> px.
+  var W = 860, H = 440, cx = W/2, cy = H/2, S = 2.5, OBJ_H = 26; // object height in cm (fixed)
+
+  var u = document.getElementById("u");
+  var f = document.getElementById("f");
+
+  function el(name, attrs){
+    var n = document.createElementNS(SVGNS, name);
+    for(var k in attrs){ n.setAttribute(k, attrs[k]); }
+    return n;
+  }
+  // world (cm, +x right, +y up) -> screen px
+  function X(xcm){ return cx + xcm*S; }
+  function Y(ycm){ return cy - ycm*S; }
+
+  function render(){
+    var U = +u.value;         // object distance (cm, positive, to the left)
+    var F = +f.value;         // focal length (cm)
+    document.getElementById("uVal").textContent = U;
+    document.getElementById("fVal").textContent = F;
+
+    // Thin lens (real-positive form): 1/do + 1/di = 1/f  => di = do*f/(do-f)
+    var di, mag, atInfinity = (Math.abs(U - F) < 0.6);
+    if(atInfinity){ di = Infinity; mag = Infinity; }
+    else { di = (U*F)/(U - F); mag = -di/U; }      // di>0 real(right), di<0 virtual(left)
+
+    while(svg.firstChild) svg.removeChild(svg.firstChild);
+
+    // optical axis
+    svg.appendChild(el("line",{x1:0,y1:cy,x2:W,y2:cy,stroke:"var(--axis)","stroke-width":1.5}));
+    // lens (vertical ellipse-ish) at x=0
+    var lensH = 150;
+    svg.appendChild(el("path",{
+      d:"M "+cx+" "+(cy-lensH/2)+" q 26 "+(lensH/2)+" 0 "+lensH+" q -26 "+(-lensH/2)+" 0 "+(-lensH),
+      fill:"var(--lens-fill)", stroke:"var(--lens)", "stroke-width":2
+    }));
+    // focal points at ±F, and 2F markers
+    [[-F,"F"],[F,"F′"],[-2*F,"2F"],[2*F,"2F′"]].forEach(function(p){
+      if(Math.abs(p[0])*S > W/2-10) return;
+      svg.appendChild(el("circle",{cx:X(p[0]),cy:cy,r:4,fill:"var(--focal)"}));
+      var t=el("text",{x:X(p[0]),y:cy+20,"text-anchor":"middle","font-size":12,fill:"var(--focal)"});
+      t.textContent=p[1]; svg.appendChild(t);
+    });
+
+    // object arrow (upright, at x=-U)
+    var ox = -U, otopY = OBJ_H;
+    drawArrow(X(ox),Y(0),X(ox),Y(otopY),"var(--object)",3,false);
+
+    var otop = {x:X(ox), y:Y(otopY)};
+    var lensTop = {x:cx, y:Y(otopY)};
+    var center = {x:cx, y:cy};
+
+    if(atInfinity){
+      // rays emerge parallel — no image
+      // ray 1: parallel in, then through F' direction (slope from lensTop to F')
+      line(otop, lensTop, "var(--ray1)", false);
+      var dir1 = ang(lensTop, {x:X(F),y:cy});
+      ray(lensTop, dir1, "var(--ray1)", false);
+      // ray 2: straight through centre
+      ray(otop, ang(otop, center), "var(--ray2)", false);
+      setReads("At infinity", "No image", "Rays emerge parallel", "—");
+      return;
+    }
+
+    var itop = {x:X(di), y:Y(mag*OBJ_H)};  // image arrow top
+
+    // Ray 1: parallel to axis -> refracts through F'
+    line(otop, lensTop, "var(--ray1)", false);
+    if(di>0){ line(lensTop, itop, "var(--ray1)", false); extend(lensTop, itop, "var(--ray1)"); }
+    else {
+      // real refracted ray goes toward F' side; virtual image is backward extension
+      var fp = {x:X(F), y:cy};
+      var p2 = extendPt(lensTop, fp, 2.2);
+      line(lensTop, p2, "var(--ray1)", false);
+      line(lensTop, itop, "var(--ray1)", true); // dashed back-extension to virtual image
+    }
+
+    // Ray 2: through optical centre (undeviated)
+    if(di>0){ line(otop, itop, "var(--ray2)", false); extend(otop, itop, "var(--ray2)"); }
+    else {
+      var p3 = extendPt(otop, center, 2.4);
+      line(otop, p3, "var(--ray2)", false);
+      line(center, itop, "var(--ray2)", true); // dashed back-extension
+    }
+
+    // image arrow
+    var real = di>0;
+    drawArrow(X(di),Y(0),itop.x,itop.y,"var(--image)",3, !real);
+
+    setReads(
+      Math.abs(di).toFixed(1)+" cm "+(real?"(right)":"(left)"),
+      real?"Real":"Virtual",
+      (mag<0?"Inverted":"Upright")+(Math.abs(mag)>1.02?", magnified":(Math.abs(mag)<0.98?", diminished":", same size")),
+      mag.toFixed(2)+"×"
+    );
+  }
+
+  function setReads(di,nat,ori,mg){
+    document.getElementById("rDi").textContent=di;
+    document.getElementById("rNat").textContent=nat;
+    document.getElementById("rOri").textContent=ori;
+    document.getElementById("rMag").textContent=mg;
+  }
+  function ang(a,b){ return Math.atan2(b.y-a.y,b.x-a.x); }
+  function ray(from,theta,color,dashed){
+    var len=2000; line(from,{x:from.x+Math.cos(theta)*len,y:from.y+Math.sin(theta)*len},color,dashed);
+  }
+  function extendPt(a,b,k){ return {x:a.x+(b.x-a.x)*k, y:a.y+(b.y-a.y)*k}; }
+  function extend(a,b,color){ // continue the a->b ray a bit past b
+    var p=extendPt(a,b,1.8); line(b,p,color,false);
+  }
+  function line(a,b,color,dashed){
+    var o={x1:a.x,y1:a.y,x2:b.x,y2:b.y,stroke:color,"stroke-width":2.2,"stroke-linecap":"round"};
+    if(dashed) o["stroke-dasharray"]="6 6";
+    svg.appendChild(el("line",o));
+  }
+  function drawArrow(x1,y1,x2,y2,color,w,dashed){
+    var o={x1:x1,y1:y1,x2:x2,y2:y2,stroke:color,"stroke-width":w,"stroke-linecap":"round"};
+    if(dashed) o["stroke-dasharray"]="5 5";
+    svg.appendChild(el("line",o));
+    var a=Math.atan2(y2-y1,x2-x1), s=9;
+    svg.appendChild(el("polygon",{points:
+      (x2)+","+(y2)+" "+
+      (x2-s*Math.cos(a-0.4))+","+(y2-s*Math.sin(a-0.4))+" "+
+      (x2-s*Math.cos(a+0.4))+","+(y2-s*Math.sin(a+0.4)),
+      fill:color}));
+  }
+
+  u.addEventListener("input",render);
+  f.addEventListener("input",render);
+  document.getElementById("reset").addEventListener("click",function(){
+    u.value=60; f.value=30; render();
+  });
+  render();
+})();
+</script>
+</body>
+</html>
