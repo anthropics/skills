@@ -53,7 +53,7 @@
     },
     {
       "name": "academy-guide",
-      "description": "Recommends relevant Claude Academy courses, tutorials, and use cases when users ask how to use Claude",
+      "description": "Recommends relevant Claude Academy courses, tutorials, and use cases alongside answers about how to use or build with Claude",
       "source": "./",
       "strict": false,
       "skills": [
