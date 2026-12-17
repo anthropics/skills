@@ -48,7 +48,11 @@ the lesson works at all.
    nothing depends on hover. Include `<meta name="viewport" content="width=device-width, initial-scale=1">`
    and never cause horizontal page scroll.
 5. **Light and dark.** Respect `prefers-color-scheme`; give `<body>` an explicit
-   background so it never renders as black-on-black or invisible.
+   background so it never renders as black-on-black or invisible. In light mode
+   prefer a clean, near-white page background (let the stage and controls carry
+   their own subtle borders for separation, rather than tinting the whole page a
+   heavy grey); in dark mode use a deep, low-glare background. A bright, calm
+   canvas keeps the focus on the phenomenon, not the chrome.
 6. **Self-sizing.** Fills its frame responsively from ~320px wide up to a
    desktop, because it will be embedded at unknown sizes.
 
