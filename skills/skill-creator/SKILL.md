@@ -14,7 +14,7 @@ At a high level, the process of creating a skill goes like this:
 - Create a few test prompts and run claude-with-access-to-the-skill on them
 - Help the user evaluate the results both qualitatively and quantitatively
   - While the runs happen in the background, draft some quantitative evals if there aren't any (if there are some, you can either use as is or modify if you feel something needs to change about them). Then explain them to the user (or if they already existed, explain the ones that already exist)
-  - Use the `eval-viewer/generate_review.py` script to show the user the results for them to look at, and also let them look at the quantitative metrics
+  - Use the Step 4 workflow with the existing viewer to show the user the results for them to look at, and also let them look at the quantitative metrics
 - Rewrite the skill based on feedback from the user's evaluation of the results (and also if there are any glaring flaws that become apparent from the quantitative benchmarks)
 - Repeat until you're satisfied
 - Expand the test set and try again at larger scale
@@ -224,29 +224,25 @@ Once all runs are done:
 
 1. **Grade each run** — spawn a grader subagent (or grade inline) that reads `agents/grader.md` and evaluates each assertion against the outputs. Save results to `grading.json` in each run directory. The grading.json expectations array must use the fields `text`, `passed`, and `evidence` (not `name`/`met`/`details` or other variants) — the viewer depends on these exact field names. For assertions that can be checked programmatically, write and run a script rather than eyeballing it — scripts are faster, more reliable, and can be reused across iterations.
 
-2. **Aggregate into benchmark** — run the aggregation script from the skill-creator directory:
+2. **Prepare the benchmark** from the skill-creator directory. Replace `WORKSPACE` with the iteration directory and `SKILL` with the skill under test. Run these commands with Python 3 (use `python3` where needed). Keep reports and review pages outside all `outputs/` directories. Each run must have a valid grade with a summary pass rate. Use either the single-run layout above or separate `run-1/`, `run-2/`, … directories per configuration. Don't mix the two. For a descriptive eval directory such as `sort-invoices`, include its `eval_metadata.json`.
+
    ```bash
-   python -m scripts.aggregate_benchmark <workspace>/iteration-N --skill-name <name>
+   python -X utf8 -m scripts.aggregate_benchmark WORKSPACE --skill-path SKILL --skill-name NAME --prepare
    ```
-   This produces `benchmark.json` and `benchmark.md` with pass_rate, time, and tokens for each configuration, with mean ± stddev and the delta. If generating benchmark.json manually, see `references/schemas.md` for the exact schema the viewer expects.
-Put each with_skill version before its baseline counterpart.
 
-3. **Do an analyst pass** — read the benchmark data and surface patterns the aggregate stats might hide. See `agents/analyzer.md` (the "Analyzing Benchmark Results" section) for what to look for — things like assertions that always pass regardless of skill (non-discriminating), high-variance evals (possibly flaky), and time/token tradeoffs.
+   This prints a request ID and three paths. It does not replace the published report. For **statistics only**, skip preparation and analysis and use `--stats-only` instead of `--analysis ID` in step 4.
 
-4. **Launch the viewer** with both qualitative outputs and quantitative data:
+3. **Analyze** the prepared benchmark inline or delegate to [the benchmark analyzer](agents/analyzer.md#analyzing-benchmark-results). Pass the printed `benchmark_data_path`, `skill_path` and `output_path` unchanged. Look for patterns hidden by aggregate stats. Save the final JSON array of strings to that output path, using `[]` only for a completed analysis with no observations. Wait for the analyzer to finish. Never substitute statistics-only mode for a missing or failed response.
+
+4. **Publish and open the viewer** using the ID from step 2. Use a separate terminal or a background task you can stop. The command validates the response, updates the report's top-level `notes` and regenerates Markdown before opening the original viewer.
+
    ```bash
-   nohup python <skill-creator-path>/eval-viewer/generate_review.py \
-     <workspace>/iteration-N \
-     --skill-name "my-skill" \
-     --benchmark <workspace>/iteration-N/benchmark.json \
-     > /dev/null 2>&1 &
-   VIEWER_PID=$!
+   python -X utf8 -m scripts.aggregate_benchmark WORKSPACE --analysis ID --live
    ```
-   For iteration 2+, also pass `--previous-workspace <workspace>/iteration-<N-1>`.
 
-   **Cowork / headless environments:** If `webbrowser.open()` is not available or the environment has no display, use `--static <output_path>` to write a standalone HTML file instead of starting a server. Feedback will be downloaded as a `feedback.json` file when the user clicks "Submit All Reviews". After download, copy `feedback.json` into the workspace directory for the next iteration to pick up.
+   For a standalone page, replace `--live` with `--static REVIEW.html` using a fresh file in an existing directory. Copy downloaded feedback into the iteration directory as `feedback.json`. For iteration 2+, add `--previous-workspace PREVIOUS` to the viewing command. Omit both viewer options for reports alone. If using `-o PATH`, supply it in both steps. Keep the request and notes files for retries.
 
-Note: please use generate_review.py to create the viewer; there's no need to write custom HTML.
+   On error, stop and read the diagnostic. Retry a failed analysis write with the same ID and response. Keep the rollback file after any interruption. Retry with the same paths. The command restores unfinished writes before checking grades. If the report and page were already saved, an identical retry accepts them without rewriting the page. An existing standalone page at another path stays a separate snapshot. If the grades changed, prepare again and repeat the analysis. A saved report and an open viewer are separate outcomes. Check the review URL or static file before telling the user it is ready. Do not run the viewer directly to bypass a failed publication.
 
 5. **Tell the user** something like: "I've opened the results in your browser. There are two tabs — 'Outputs' lets you click through each test case and leave feedback, 'Benchmark' shows the quantitative comparison. When you're done, come back here and let me know."
 
@@ -260,7 +256,7 @@ The "Outputs" tab shows one test case at a time:
 - **Feedback**: a textbox that auto-saves as they type
 - **Previous Feedback** (iteration 2+): their comments from last time, shown below the textbox
 
-The "Benchmark" tab shows the stats summary: pass rates, timing, and token usage for each configuration, with per-eval breakdowns and analyst observations.
+The "Benchmark" tab shows the stats summary: pass rates, timing, and token usage for each configuration, with per-eval breakdowns. “Analysis Notes” appears only when the analysis returned observations. Check the command output or metadata.analysis_id to distinguish a completed empty analysis from statistics only.
 
 Navigation is via prev/next buttons or arrow keys. When done, they click "Submit All Reviews" which saves all feedback to `feedback.json`.
 
@@ -281,11 +277,7 @@ When the user tells you they're done, read `feedback.json`:
 
 Empty feedback means the user thought it was fine. Focus your improvements on the test cases where the user had specific complaints.
 
-Kill the viewer server when you're done with it:
-
-```bash
-kill $VIEWER_PID 2>/dev/null
-```
+Stop the live review with Ctrl+C in its terminal or stop its background task. That process owns the server. Finish the review before changing its workspace. The report lock is released before the server starts.
 
 ---
 
@@ -448,7 +440,7 @@ If you're in Cowork, the main things to know are:
 
 - You have subagents, so the main workflow (spawn test cases in parallel, run baselines, grade, etc.) all works. (However, if you run into severe problems with timeouts, it's OK to run the test prompts in series rather than parallel.)
 - You don't have a browser or display, so when generating the eval viewer, use `--static <output_path>` to write a standalone HTML file instead of starting a server. Then proffer a link that the user can click to open the HTML in their browser.
-- For whatever reason, the Cowork setup seems to disincline Claude from generating the eval viewer after running the tests, so just to reiterate: whether you're in Cowork or in Claude Code, after running tests, you should always generate the eval viewer for the human to look at examples before revising the skill yourself and trying to make corrections, using `generate_review.py` (not writing your own boutique html code). Sorry in advance but I'm gonna go all caps here: GENERATE THE EVAL VIEWER *BEFORE* evaluating inputs yourself. You want to get them in front of the human ASAP!
+- For whatever reason, the Cowork setup seems to disincline Claude from generating the eval viewer after running the tests, so just to reiterate: whether you're in Cowork or in Claude Code, after running tests, you should always generate the eval viewer for the human to look at examples before revising the skill yourself and trying to make corrections, using the Step 4 workflow for benchmarks or `generate_review.py` for qualitative review alone. Sorry in advance but I'm gonna go all caps here: GENERATE THE EVAL VIEWER *BEFORE* evaluating inputs yourself. You want to get them in front of the human ASAP!
 - Feedback works differently: since there's no running server, the viewer's "Submit All Reviews" button will download `feedback.json` as a file. You can then read it from there (you may have to request access first).
 - Packaging works — `package_skill.py` just needs Python and a filesystem.
 - Description optimization (`run_loop.py` / `run_eval.py`) should work in Cowork just fine since it uses `claude -p` via subprocess, not a browser, but please save it until you've fully finished making the skill and the user agrees it's in good shape.
@@ -475,11 +467,11 @@ Repeating one more time the core loop here for emphasis:
 - Draft or edit the skill
 - Run claude-with-access-to-the-skill on test prompts
 - With the user, evaluate the outputs:
-  - Create benchmark.json and run `eval-viewer/generate_review.py` to help the user review them
+  - Publish the benchmark and launch the viewer through Step 4 to help the user review them
   - Run quantitative evals
 - Repeat until you and the user are satisfied
 - Package the final skill and return it to the user.
 
-Please add steps to your TodoList, if you have such a thing, to make sure you don't forget. If you're in Cowork, please specifically put "Create evals JSON and run `eval-viewer/generate_review.py` so human can review test cases" in your TodoList to make sure it happens.
+Please add steps to your TodoList, if you have such a thing, to make sure you don't forget. If you're in Cowork, please specifically put "Create evals JSON and follow Step 4 so human can review test cases" in your TodoList to make sure it happens.
 
 Good luck!

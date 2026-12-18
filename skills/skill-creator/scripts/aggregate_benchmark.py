@@ -64,64 +64,74 @@ def calculate_stats(values: list[float]) -> dict:
     }
 
 
-def load_run_results(benchmark_dir: Path) -> dict:
+def run_dirs(config):
+    """Step 1 uses a single run. Older benchmarks use numbered subdirectories."""
+    numbered = sorted(d for d in config.glob("run-*") if d.is_dir() and d.name[4:].isdecimal())
+    if any((config / name).exists() for name in ("outputs", "grading.json", "timing.json")):
+        if numbered:
+            raise ValueError(f"Mixed output layouts in {config}")
+        return [config]
+    return numbered
+
+
+def load_run_results(benchmark_dir: Path, *, strict=False) -> dict:
     """
     Load all run results from a benchmark directory.
 
     Returns dict keyed by config name (e.g. "with_skill"/"without_skill",
     or "new_skill"/"old_skill"), each containing a list of run results.
     """
-    # Support both layouts: eval dirs directly under benchmark_dir, or under runs/
-    runs_dir = benchmark_dir / "runs"
-    if runs_dir.exists():
-        search_dir = runs_dir
-    elif list(benchmark_dir.glob("eval-*")):
+    # Keep the viewer and the aggregator on the same set of runs.
+    search_dir = benchmark_dir / "runs"
+    if not search_dir.is_dir():
         search_dir = benchmark_dir
-    else:
-        print(f"No eval directories found in {benchmark_dir} or {benchmark_dir / 'runs'}")
-        return {}
-
-    results: dict[str, list] = {}
-
-    for eval_idx, eval_dir in enumerate(sorted(search_dir.glob("eval-*"))):
+    results = {}
+    seen, included, ids = set(), set(), set()
+    evals = sorted(d for d in search_dir.iterdir() if d.is_dir() and (
+        d.name.startswith("eval-") or (d / "eval_metadata.json").is_file()
+    ))
+    for eval_idx, eval_dir in enumerate(evals):
         metadata_path = eval_dir / "eval_metadata.json"
         if metadata_path.exists():
             try:
-                with open(metadata_path) as mf:
+                with open(metadata_path, encoding="utf-8") as mf:
                     eval_id = json.load(mf).get("eval_id", eval_idx)
             except (json.JSONDecodeError, OSError):
                 eval_id = eval_idx
         else:
             try:
                 eval_id = int(eval_dir.name.split("-")[1])
-            except ValueError:
+            except (ValueError, IndexError):
                 eval_id = eval_idx
 
+        if strict and (type(eval_id) is not int or eval_id in ids):
+            raise ValueError(f"Invalid or duplicate eval_id in {eval_dir}")
+        ids.add(eval_id)
+        count = len(included)
         # Discover config directories dynamically rather than hardcoding names
         for config_dir in sorted(eval_dir.iterdir()):
             if not config_dir.is_dir():
                 continue
-            # Skip non-config directories (inputs, outputs, etc.)
-            if not list(config_dir.glob("run-*")):
-                continue
             config = config_dir.name
-            if config not in results:
-                results[config] = []
-
-            for run_dir in sorted(config_dir.glob("run-*")):
-                run_number = int(run_dir.name.split("-")[1])
+            for run_dir in run_dirs(config_dir):
+                run_number = 1 if run_dir == config_dir else int(run_dir.name[4:])
                 grading_file = run_dir / "grading.json"
-
-                if not grading_file.exists():
-                    print(f"Warning: grading.json not found in {run_dir}")
-                    continue
-
                 try:
-                    with open(grading_file) as f:
-                        grading = json.load(f)
-                except json.JSONDecodeError as e:
-                    print(f"Warning: Invalid JSON in {grading_file}: {e}")
+                    grading = json.loads(grading_file.read_text(encoding="utf-8-sig"))
+                except (FileNotFoundError, json.JSONDecodeError) as exc:
+                    if strict:
+                        raise ValueError(f"Missing or invalid grade: {grading_file}") from exc
+                    print(f"Warning: skipping {grading_file}", file=sys.stderr)
                     continue
+                if strict:
+                    rate = grading.get("summary", {}).get("pass_rate")
+                    if type(rate) not in (int, float) or not 0 <= rate <= 1:
+                        raise ValueError(f"Missing or invalid pass rate: {grading_file}")
+                    key = (eval_id, config, run_number)
+                    if key in seen:
+                        raise ValueError(f"Duplicate run identity: {run_dir}")
+                    seen.add(key)
+                results.setdefault(config, [])
 
                 # Extract metrics
                 result = {
@@ -157,7 +167,7 @@ def load_run_results(benchmark_dir: Path) -> dict:
                 raw_expectations = grading.get("expectations", [])
                 for exp in raw_expectations:
                     if "text" not in exp or "passed" not in exp:
-                        print(f"Warning: expectation in {grading_file} missing required fields (text, passed, evidence): {exp}")
+                        print(f"Warning: expectation in {grading_file} missing required fields (text, passed, evidence): {exp}", file=sys.stderr)
                 result["expectations"] = raw_expectations
 
                 # Extract notes from user_notes_summary
@@ -170,6 +180,23 @@ def load_run_results(benchmark_dir: Path) -> dict:
 
                 results[config].append(result)
 
+                if strict:
+                    included.add(run_dir.resolve())
+
+        if strict and len(included) == count and metadata_path.is_file():
+            raise ValueError(f"No graded runs in {eval_dir}")
+
+    if strict:
+        if not included:
+            raise ValueError("No graded runs to analyze")
+        for pattern in ("grading.json", "outputs", "timing.json"):
+            for item in benchmark_dir.rglob(pattern):
+                parent = item.parent
+                if any(part in {"outputs", ".git", "inputs", "node_modules", "__pycache__", "skill"}
+                       for part in parent.relative_to(benchmark_dir).parts):
+                    continue
+                if parent.resolve() not in included:
+                    raise ValueError(f"Unrecognized or incomplete run: {parent}")
     return results
 
 
@@ -224,11 +251,11 @@ def aggregate_results(results: dict) -> dict:
     return run_summary
 
 
-def generate_benchmark(benchmark_dir: Path, skill_name: str = "", skill_path: str = "") -> dict:
+def generate_benchmark(benchmark_dir: Path, skill_name: str = "", skill_path: str = "", *, strict=False) -> dict:
     """
     Generate complete benchmark.json from run results.
     """
-    results = load_run_results(benchmark_dir)
+    results = load_run_results(benchmark_dir, strict=strict)
     run_summary = aggregate_results(results)
 
     # Build runs array for benchmark.json
@@ -360,29 +387,31 @@ def main():
         help="Output path for benchmark.json (default: <benchmark_dir>/benchmark.json)"
     )
 
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--stats-only", action="store_true", help="Publish without analysis")
+    mode.add_argument("--prepare", action="store_true", help="Prepare an analyzer input without publishing")
+    mode.add_argument("--analysis", metavar="ID", help="Publish the finished notes for the printed ID")
+    viewer = parser.add_mutually_exclusive_group()
+    viewer.add_argument("--static", type=Path, help="Write a new static review after publication")
+    viewer.add_argument("--live", action="store_true", help="Serve the review until stopped")
+    parser.add_argument("--previous-workspace", type=Path)
     args = parser.parse_args()
+    if args.analysis == "":
+        parser.error("An analysis ID is required")
+    if (args.live or args.static) and not (args.stats_only or args.analysis):
+        parser.error("Select --stats-only or supply a completed --analysis ID")
+    if not args.benchmark_dir.is_dir():
+        parser.error("Missing benchmark directory")
 
-    if not args.benchmark_dir.exists():
-        print(f"Directory not found: {args.benchmark_dir}")
-        sys.exit(1)
-
-    # Generate benchmark
-    benchmark = generate_benchmark(args.benchmark_dir, args.skill_name, args.skill_path)
-
-    # Determine output paths
-    output_json = args.output or (args.benchmark_dir / "benchmark.json")
-    output_md = output_json.with_suffix(".md")
-
-    # Write benchmark.json
-    with open(output_json, "w") as f:
-        json.dump(benchmark, f, indent=2)
-    print(f"Generated: {output_json}")
-
-    # Write benchmark.md
-    markdown = generate_markdown(benchmark)
-    with open(output_md, "w") as f:
-        f.write(markdown)
-    print(f"Generated: {output_md}")
+    if not __package__:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from scripts.analysis import run
+    try:
+        benchmark = run(args)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError) as exc:
+        parser.error(str(exc))
+    if benchmark is None:
+        return
 
     # Print summary
     run_summary = benchmark["run_summary"]

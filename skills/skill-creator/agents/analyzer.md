@@ -196,7 +196,7 @@ Review all benchmark run results and generate freeform notes that help the user 
 
 You receive these parameters in your prompt:
 
-- **benchmark_data_path**: Path to the in-progress benchmark.json with all run results
+- **benchmark_data_path**: Prepared benchmark from `--prepare`, including all run results
 - **skill_path**: Path to the skill being benchmarked
 - **output_path**: Where to save the notes (as JSON array of strings)
 
@@ -204,7 +204,7 @@ You receive these parameters in your prompt:
 
 ### Step 1: Read Benchmark Data
 
-1. Read the benchmark.json containing all run results
+1. Read the prepared report at `benchmark_data_path`. Leave its metadata and request information unchanged.
 2. Note the configurations tested (with_skill, without_skill)
 3. Understand the run_summary aggregates already calculated
 
@@ -248,7 +248,9 @@ Examples:
 
 ### Step 6: Write Notes
 
-Save notes to `{output_path}` as a JSON array of strings:
+Write the final result to the supplied `output_path` as a UTF-8 JSON array of strings. Use `[]` only if you finished and found no additional observations. Do not put drafts there. Tell the caller when the file is complete so it can run `--analysis ID`. Do not edit the report or launch the viewer.
+
+Example:
 
 ```json
 [

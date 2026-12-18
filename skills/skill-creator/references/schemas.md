@@ -218,7 +218,7 @@ Wall clock timing for a run. Located at `<run-dir>/timing.json`.
 
 ## benchmark.json
 
-Output from Benchmark mode. Located at `benchmarks/<timestamp>/benchmark.json`.
+Output from Benchmark mode. Defaults to `benchmark.json` in the benchmark or iteration directory. The prepared copy also contains a private `_request` block. Leave that copy unchanged.
 
 ```json
 {
@@ -289,12 +289,13 @@ Output from Benchmark mode. Located at `benchmarks/<timestamp>/benchmark.json`.
 - `metadata`: Information about the benchmark run
   - `skill_name`: Name of the skill
   - `timestamp`: When the benchmark was run
+  - `analysis_id`: Optional ID of the published analysis. An empty notes array alone does not establish completion.
   - `evals_run`: List of eval names or IDs
   - `runs_per_configuration`: Number of runs per config (e.g. 3)
 - `runs[]`: Individual run results
   - `eval_id`: Numeric eval identifier
   - `eval_name`: Human-readable eval name (used as section header in the viewer)
-  - `configuration`: Must be `"with_skill"` or `"without_skill"` (the viewer uses this exact string for grouping and color coding)
+  - `configuration`: Configuration directory name (for example `with_skill`, `without_skill`, or `old_skill`)
   - `run_number`: Integer run number (1, 2, 3...)
   - `result`: Nested object with `pass_rate`, `passed`, `total`, `time_seconds`, `tokens`, `errors`
 - `run_summary`: Statistical aggregates per configuration
