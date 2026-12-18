@@ -47,6 +47,7 @@ One prompt, one PR, one CI run for related work in the same area.
 
 ## Cost
 
+- Check the model list before pinning: `cursor-agent models`. If a pick returns "not included in your weekly usage", switch to the highest available Grok tier (e.g. `grok-4.7-xhigh`) instead of retrying other vendor models.
 - Default the coding model to `auto`. Pin a stronger model only for novel or security-sensitive work where `auto` would fail and force a re-run.
 - Cut fix rounds in the prompt: name the files, the acceptance check, and the tests so the first pass can land.
 - Measure CI minutes and tokens per prompt. Revisit batch size when those numbers drift.
