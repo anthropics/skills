@@ -14,6 +14,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from scripts.quick_validate import MAX_DESCRIPTION_LENGTH, description_error
 from scripts.utils import parse_skill_md
 
 
@@ -129,7 +130,7 @@ Based on the failures, write a new and improved description that is more likely 
 1. Avoid overfitting
 2. The list might get loooong and it's injected into ALL queries and there might be a lot of skills, so we don't want to blow too much space on any given description.
 
-Concretely, your description should not be more than about 100-200 words, even if that comes at the cost of accuracy. There is a hard limit of 1024 characters — descriptions over that will be truncated, so stay comfortably under it.
+Concretely, your description should not be more than about 100-200 words, even if that comes at the cost of accuracy. Packaging requires at most {MAX_DESCRIPTION_LENGTH} characters and no angle brackets (< or >) in the description itself.
 
 Here are some tips that we've found to work well in writing these descriptions:
 - The skill should be phrased in the imperative -- "Use this skill for" rather than "this skill does"
@@ -152,34 +153,37 @@ Please respond with only the new description text in <new_description> tags, not
         "response": text,
         "parsed_description": description,
         "char_count": len(description),
-        "over_limit": len(description) > 1024,
+        "over_limit": len(description) > MAX_DESCRIPTION_LENGTH,
     }
 
-    # Safety net: the prompt already states the 1024-char hard limit, but if
-    # the model blew past it anyway, make one fresh single-turn call that
-    # quotes the too-long version and asks for a shorter rewrite. (The old
-    # SDK path did this as a true multi-turn; `claude -p` is one-shot, so we
-    # inline the prior output into the new prompt instead.)
-    if len(description) > 1024:
-        shorten_prompt = (
-            f"{prompt}\n\n"
-            f"---\n\n"
-            f"A previous attempt produced this description, which at "
-            f"{len(description)} characters is over the 1024-character hard limit:\n\n"
+    # Give the model one retry, then keep the last usable description.
+    error = description_error(description)
+    if error:
+        rewrite_prompt = (
+            f"{prompt}\n\n---\n\n"
+            f"The previous description failed validation: {error}\n\n"
             f'"{description}"\n\n'
-            f"Rewrite it to be under 1024 characters while keeping the most "
-            f"important trigger words and intent coverage. Respond with only "
-            f"the new description in <new_description> tags."
+            f"Rewrite it in at most {MAX_DESCRIPTION_LENGTH} characters without angle brackets "
+            f"while keeping the most important trigger words and intent coverage. "
+            f"Respond with only the new description in <new_description> tags."
         )
-        shorten_text = _call_claude(shorten_prompt, model)
-        match = re.search(r"<new_description>(.*?)</new_description>", shorten_text, re.DOTALL)
-        shortened = match.group(1).strip().strip('"') if match else shorten_text.strip().strip('"')
+        rewrite_text = _call_claude(rewrite_prompt, model)
+        match = re.search(r"<new_description>(.*?)</new_description>", rewrite_text, re.DOTALL)
+        rewritten = match.group(1).strip().strip('"') if match else rewrite_text.strip().strip('"')
 
-        transcript["rewrite_prompt"] = shorten_prompt
-        transcript["rewrite_response"] = shorten_text
-        transcript["rewrite_description"] = shortened
-        transcript["rewrite_char_count"] = len(shortened)
-        description = shortened
+        transcript["rewrite_prompt"] = rewrite_prompt
+        transcript["rewrite_response"] = rewrite_text
+        transcript["rewrite_description"] = rewritten
+        transcript["rewrite_char_count"] = len(rewritten)
+        error = description_error(rewritten)
+        if error:
+            transcript["rewrite_error"] = error
+            if description_error(current_description):
+                raise ValueError(f"No valid skill description after retry: {error}")
+            print(f"Keeping current description after failed retry: {error}", file=sys.stderr)
+            description = current_description
+        else:
+            description = rewritten
 
     transcript["final_description"] = description
 
