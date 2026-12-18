@@ -40,6 +40,14 @@ class GIFBuilder:
         """
         if isinstance(frame, Image.Image):
             frame = np.array(frame.convert("RGB"))
+        elif frame.ndim != 3 or frame.shape[2] != 3:
+            # NumPy frames can be grayscale or carry an alpha channel.
+            # Normalize them to RGB like PIL frames above, otherwise the
+            # global-palette path in optimize_colors reshapes pixels as
+            # RGB triples and fails on multi-frame animations.
+            if frame.ndim == 3 and frame.shape[2] == 1:
+                frame = frame[:, :, 0]
+            frame = np.array(Image.fromarray(frame).convert("RGB"))
 
         # Ensure frame is correct size
         if frame.shape[:2] != (self.height, self.width):
