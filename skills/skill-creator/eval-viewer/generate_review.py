@@ -118,13 +118,19 @@ def build_run(root: Path, run_dir: Path) -> dict | None:
 
     run_id = str(run_dir.relative_to(root)).replace("/", "-").replace("\\", "-")
 
-    # Collect output files
+    # Collect output files, including nested ones: a skill that produces a
+    # site or a project tree writes below outputs/, and those files are the
+    # output under review just as much as top-level ones. Names keep their
+    # path relative to outputs/ so same-named files in different folders
+    # stay distinct in the viewer.
     outputs_dir = run_dir / "outputs"
     output_files: list[dict] = []
     if outputs_dir.is_dir():
-        for f in sorted(outputs_dir.iterdir()):
+        for f in sorted(outputs_dir.rglob("*")):
             if f.is_file() and f.name not in METADATA_FILES:
-                output_files.append(embed_file(f))
+                embedded = embed_file(f)
+                embedded["name"] = f.relative_to(outputs_dir).as_posix()
+                output_files.append(embedded)
 
     # Load grading if present
     grading = None
