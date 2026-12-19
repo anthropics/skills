@@ -26,7 +26,7 @@ Environment (template) --> Container (tool execution workspace)
                                  +-- Conversation (event stream in/out)
 ```
 
-> **Agent creation is a prerequisite.** Sessions reference a pre-created agent by ID - `model`/`system`/`tools` live on the agent object, never on the session. Every flow starts with `POST /v1/agents`.
+> **Agent creation is a prerequisite.** Sessions reference a pre-created agent by ID - `model`/`system`/`tools` are set on the agent object; a session can override them for that session only (§ Override agent configuration for a session). Every flow starts with `POST /v1/agents`.
 
 ---
 
@@ -172,18 +172,18 @@ session = client.beta.sessions.create(
 
 An outcome-driven session is therefore a single call - pass one `user.define_outcome` in `initial_events` instead of creating the session and then sending the event (see `shared/managed-agents-outcomes.md`).
 
-**Agent configuration fields** (passed to `agents.create()`, not `sessions.create()`):
+**Agent configuration fields** (passed to `agents.create()`):
 
 | Field         | Type     | Required | Description                                    |
 | ------------- | -------- | -------- | ---------------------------------------------- |
 | `name`        | string   | **Yes**  | Human-readable name (1-256 chars)              |
-| `model`       | string or object | **Yes** | Claude model ID (bare string, or an object taking `id`, `speed`, `effort`, and `inference_geo`). All Claude 4.5+ models supported. See § Effort on the agent model and § Pinning inference geography below. |
+| `model`       | string or object | **Yes** | Claude model ID (bare string, or an object taking `id`, `speed`, `effort`, and `inference_geo`). See § Effort on the agent model and § Pinning inference geography below. |
 | `system`      | string   | No       | System prompt - defines the agent's behavior (up to 100K chars) |
-| `tools`       | array    | No       | Encompasses three kinds: (1) pre-built Claude Agent tools (`agent_toolset_20260401`), (2) MCP tools (`mcp_toolset`), and (3) custom client-side tools. Max 128. |
+| `tools`       | array    | No       | Encompasses three kinds: (1) pre-built Claude Agent tools (`agent_toolset_20260401`), (2) MCP tools (`mcp_toolset`), and (3) custom client-side tools. Max 256. |
 | `mcp_servers` | array    | No       | MCP server connections - standardized third-party capabilities (e.g. GitHub, Asana). Max 20, unique names. See `shared/managed-agents-tools.md` -> MCP Servers. |
-| `skills`      | array    | No       | Customized "best-practices" context with progressive disclosure. Max 20. See `shared/managed-agents-tools.md` -> Skills. |
+| `skills`      | array    | No       | Customized "best-practices" context with progressive disclosure. Max 500. See `shared/managed-agents-tools.md` -> Skills. |
 | `description` | string   | No       | Description of the agent (up to 2048 chars)    |
-| `multiagent`  | object   | No       | `{type: "coordinator", agents: [...]}` - roster this agent may delegate to. See `shared/managed-agents-multiagent.md`. |
+| `multiagent`  | object   | No       | `{type: "multiagent_20261001", subagents: {type: "enabled", predefined_agents: [...]}, workflows: {type: "enabled"}}` - roster this agent may delegate to, and dynamic workflows (on unless disabled; add the system-prompt line for runs). See `shared/managed-agents-multiagent.md`. |
 | `metadata`    | object   | No       | Arbitrary key-value pairs (max 16, keys <=64 chars, values <=512 chars) |
 
 ### Session budgets
@@ -231,9 +231,9 @@ The API is **flat** - `model`, `system`, `tools` etc. are top-level fields, not 
 | `system`           | string   | No       | System prompt                                      |
 | `tools`            | array    | No       | Agent toolset / MCP toolset / custom tools         |
 | `mcp_servers`      | array    | No       | MCP server connections                             |
-| `skills`           | array    | No       | Skill references (max 20)                          |
+| `skills`           | array    | No       | Skill references (max 500)                         |
 | `description`      | string   | No       | Description of the agent                           |
-| `multiagent`       | object   | No       | Coordinator roster - see `shared/managed-agents-multiagent.md` |
+| `multiagent`       | object   | No       | Subagents, dynamic workflows, advisor - see `shared/managed-agents-multiagent.md` |
 | `metadata`         | object   | No       | Arbitrary key-value pairs                          |
 
 ### Lifecycle: create once, run many, update in place
@@ -272,7 +272,7 @@ The `model` object also takes `inference_geo` to pin the geography that serves t
 
 ### Versioning
 
-Each `POST /v1/agents/{id}` (update) creates a new immutable version - a sequential integer, starting at 1 and incrementing on each update. The agent's history is append-only - you can't edit a past version.
+Each `POST /v1/agents/{id}` (update) that changes the agent creates a new immutable version - a sequential integer, starting at 1 and incrementing on each such update; an update that changes nothing returns the current version. The agent's history is append-only - you can't edit a past version.
 
 **`version` on update is optional.** Supply it for optimistic concurrency, or omit it to apply the update unconditionally:
 
@@ -304,7 +304,7 @@ Each `POST /v1/agents/{id}` (update) creates a new immutable version - a sequent
 | Update           | `POST`   | `/v1/agents/{id}`                     |
 | Archive          | `POST`   | `/v1/agents/{id}/archive`             |
 
-> Warning: **Archive is permanent.** Archiving makes the agent read-only: existing sessions continue to run, but **new sessions cannot reference it**, and there is no unarchive. Since agents have no `delete`, this is the terminal lifecycle state. Never archive a production agent as routine cleanup - confirm with the user first.
+> Warning: **Archive is permanent.** Archiving makes the agent read-only: existing sessions continue to run, but **new sessions cannot reference it**, and there is no unarchive. Since agents have no `delete`, this is the terminal lifecycle state. Never archive a production agent as routine cleanup.
 
 ### Using an Agent in a Session
 
