@@ -661,7 +661,7 @@ def _same_value(old_kind, old, kind, text):
         return False
     if (old_kind, old) == (kind, text):
         return True
-    if {old_kind, kind} <= {b"n", b"b"}:
+    if old_kind == kind == b"n":
         try:
             return math.isclose(float(old), float(text), rel_tol=1e-14, abs_tol=1e-12)
         except ValueError:
