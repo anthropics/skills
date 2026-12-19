@@ -35,7 +35,7 @@ client.beta.sessions.events.send(
 
 Constraints:
 
-- **Model-gated: Claude Fable 5.1, Claude Mythos 5.1, Claude Fable 5, Claude Mythos 5, Claude Opus 5.5, Claude Opus 5, Claude Opus 4.8, Claude Sonnet 5.5, and Claude Haiku 5.5 (not Claude Sonnet 5).** Only the agent's **primary** model is checked - `system.message` lands on the primary thread only, so subagent models are not considered. On an unsupported primary model the event is rejected with a `model_does_not_support_mid_conversation_system` validation error.
+- **Model-gated: Claude Fable 5.2, Claude Mythos 5.2, Claude Fable 5.1, Claude Mythos 5.1, Claude Fable 5, Claude Mythos 5, Claude Opus 5.5, Claude Opus 5, Claude Opus 4.8, Claude Sonnet 5.5, and Claude Haiku 5.5 (not Claude Sonnet 5).** Only the agent's **primary** model is checked - `system.message` lands on the primary thread only, so subagent models are not considered. On an unsupported primary model the event is rejected with a `model_does_not_support_mid_conversation_system` validation error.
 - **While the session is idle with `stop_reason: requires_action`** (blocked on `user.custom_tool_result` / `user.tool_confirmation`), a `system.message` is accepted **only when it trails a tool result event in the same request**. Sent on its own - or alongside a `user.message` - it is rejected until the pending tool events are resolved.
 - `content` accepts 1-1000 text items.
 
@@ -140,18 +140,16 @@ Practical patterns for driving a session via the events surface.
 
 ### Stream-first ordering
 
-**Open the stream before sending events.** The stream only delivers events that occur *after* it's opened - it does not replay current state or historical events. If you send a message first and open the stream second, early events (including fast status transitions) arrive buffered in a single batch and you lose the ability to react to them in real time.
+**Open the stream before sending events.** The stream only delivers events that occur *after* it's opened - it does not replay current state or historical events. If you send a message first and open the stream second, events emitted before it opens (including fast status transitions) never arrive on that stream; list the session's events to read them.
 
 ```ts
-// Correct - stream and send concurrently
-const [response] = await Promise.all([
-  streamEvents(sessionId),   // opens SSE connection
-  sendMessage(sessionId, text),
-]);
-
-// Wrong - events before stream opens arrive as a single buffered batch
+// Correct - open the stream, then send
+const stream = await openStream(sessionId);  // opens SSE connection
 await sendMessage(sessionId, text);
-const response = await streamEvents(sessionId);
+
+// Wrong - events emitted before the stream opens never arrive on it
+await sendMessage(sessionId, text);
+const stream = await openStream(sessionId);
 ```
 
 **For full history,** use `GET /v1/sessions/{id}/events` (paginated list) - the stream only gives you live events from connection onward.
@@ -188,11 +186,12 @@ def connect_with_consolidation(client, session_id):
 **You don't have to wait for a response before sending the next message.** User events are queued server-side and processed in order. This is useful for chat bridges where the user sends rapid follow-ups:
 
 ```ts
+const stream = await openStream(sessionId);
 // All three go into one session; agent processes them in order
 await sendMessage(sessionId, "Summarize the README");
 await sendMessage(sessionId, "Actually also check the CONTRIBUTING guide");
 await sendMessage(sessionId, "And compare the two");
-// Stream once - agent responds to all three as a coherent turn
+// Read that stream - agent responds to all three as a coherent turn
 ```
 
 Events can be sent up to the Session at any time. There is no need to wait on a specific session status to enqueue new events via `client.beta.sessions.events.send()`. Two exceptions: while a call is waiting on you (`stop_reason: requires_action`) or the session is paused at its budget (`budget_reached`), only settle events are accepted - a `user.message` there is a 400. See § Reaching a session budget.
@@ -278,14 +277,10 @@ some events carry useful metadata beyond the status change itself:
 }
 ```
 
-### Archive
+### Archive and delete
 
-When done with a session, archive it to free resources:
+Leave sessions in place after a run: they're the user's debugging record in the Console session viewer. Archive (`client.beta.sessions.archive(sessionId)`: read-only, no unarchive) or delete (`client.beta.sessions.delete(sessionId)`: permanent) only when the user explicitly asks.
 
-```ts
-await client.beta.sessions.archive(sessionId);
-```
-
-> Archiving a **session** is routine cleanup - sessions are per-run and disposable. **Do not generalize this to agents or environments**: those are persistent, reusable resources, and archiving them is permanent (no unarchive; new sessions cannot reference them). See `shared/managed-agents-overview.md` -> Common Pitfalls.
+> Archiving an agent or environment is permanent too, and new sessions can't reference it. See `shared/managed-agents-overview.md` -> Common Pitfalls.
 
 
