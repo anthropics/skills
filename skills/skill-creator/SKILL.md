@@ -232,6 +232,7 @@ Once all runs are done:
 Put each with_skill version before its baseline counterpart.
 
 3. **Do an analyst pass** — read the benchmark data and surface patterns the aggregate stats might hide. See `agents/analyzer.md` (the "Analyzing Benchmark Results" section) for what to look for — things like assertions that always pass regardless of skill (non-discriminating), high-variance evals (possibly flaky), and time/token tradeoffs.
+   Write the observations, as a JSON array of strings, into the `notes` field of `<workspace>/iteration-N/benchmark.json`, which the aggregation script leaves empty. If you use an analyzer subagent, pass that file as `benchmark_data_path` and copy the array it writes to `output_path` into `notes` before launching the viewer.
 
 4. **Launch the viewer** with both qualitative outputs and quantitative data:
    ```bash
