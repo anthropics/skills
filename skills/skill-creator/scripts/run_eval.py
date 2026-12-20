@@ -32,6 +32,19 @@ def find_project_root() -> Path:
     return current
 
 
+def _stop_process(process: subprocess.Popen) -> None:
+    """Give Claude a bounded chance to clean up its own tool subprocesses."""
+    if process.poll() is not None:
+        return
+    # SIGKILL prevents the CLI from shutting down its shell tools.
+    process.terminate()
+    try:
+        process.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+
+
 def run_single_query(
     query: str,
     skill_name: str,
@@ -171,9 +184,11 @@ def run_single_query(
                         return triggered
         finally:
             # Clean up process on any exit path (return, exception, timeout)
-            if process.poll() is None:
-                process.kill()
-                process.wait()
+            try:
+                _stop_process(process)
+            finally:
+                if process.stdout is not None:
+                    process.stdout.close()
 
         return triggered
     finally:
