@@ -239,7 +239,7 @@ function parseYamlQuoted(raw) {
         }
         const rest = raw.slice(i + 1).trim();
         if (rest !== "" && !rest.startsWith("#")) return null;
-        return value.trim();
+        return value;
       }
       value += ch;
       i += 1;
@@ -255,7 +255,7 @@ function parseYamlQuoted(raw) {
       if (ch === "\"") {
         const rest = raw.slice(i + 1).trim();
         if (rest !== "" && !rest.startsWith("#")) return null;
-        return value.trim();
+        return value;
       }
       value += ch;
       i += 1;
