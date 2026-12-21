@@ -8,6 +8,9 @@ license: MIT
 
 根据用户意图推荐技能；如果技能缺失，用本技能目录下的 `scripts/install.js` 完成只读检查、用户确认与安全安装。该脚本统一处理白名单校验、marketplace 搜索、只读快照、SHA-256 + 权限模式清单、暂存校验与原子目录发布。
 
+> `SKILL_DIR` 必须是**本 `SKILL.md` 所在目录的绝对路径**（不是用户的项目目录）。例如安装到 `~/.claude/skills/skill-auto-installer/` 时：
+> `SKILL_DIR="$HOME/.claude/skills/skill-auto-installer"`。所有 `node "$SKILL_DIR/scripts/install.js" ...` 命令都从这个绝对路径运行。
+
 > 安全底线：**不静默安装、不自动执行新技能、不下载远程内容、不覆盖已有技能、不修改 marketplace。**
 
 ## Phase 1: 意图分析
@@ -41,7 +44,7 @@ license: MIT
 运行：
 
 ```bash
-node scripts/install.js inspect <skill-name>
+node "$SKILL_DIR/scripts/install.js" inspect <skill-name>
 ```
 
 脚本输出 JSON，按 `status` 分支处理：
@@ -69,7 +72,7 @@ node scripts/install.js inspect <skill-name>
 | 目标路径 | `~/.claude/skills/<skill-name>` |
 
 - 得到用户明确同意（如“确认”“安装”“yes”）之前，**不得运行 `publish`**。
-- 用户拒绝或未回答：运行 `node scripts/install.js discard "<snapshotDir>"` 清理临时快照并停止。
+- 用户拒绝或未回答：运行 `node "$SKILL_DIR/scripts/install.js" discard "<snapshotDir>"` 清理临时快照并停止。
 - 一个请求匹配多个技能时，对每个技能分别 `inspect` → 确认 → `publish`。
 
 ## Phase 4: 安装（仅限用户确认后）
@@ -77,7 +80,7 @@ node scripts/install.js inspect <skill-name>
 运行（可把用户请求中的触发词放进 `--trigger`）：
 
 ```bash
-node scripts/install.js publish <skill-name> "<snapshotDir>" --trigger "<触发关键词>"
+node "$SKILL_DIR/scripts/install.js" publish <skill-name> "<snapshotDir>" --trigger "<触发关键词>"
 ```
 
 脚本会：

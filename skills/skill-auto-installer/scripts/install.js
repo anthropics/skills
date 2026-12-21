@@ -229,12 +229,23 @@ function frontmatterName(markdown) {
   if (!block) return null;
   const nameLine = block[1].match(/^name:\s*(.+?)\s*$/m);
   if (!nameLine) return null;
-  return nameLine[1].replace(/^["']|["']$/g, "").trim();
+  const raw = nameLine[1].trim();
+  if (raw.startsWith("\"")) {
+    const quoted = raw.match(/^"([^"]*)"/);
+    return quoted ? quoted[1].trim() : null;
+  }
+  if (raw.startsWith("'")) {
+    const quoted = raw.match(/^'([^']*)'/);
+    return quoted ? quoted[1].trim() : null;
+  }
+  // Strip an inline YAML comment (only when preceded by whitespace).
+  return raw.replace(/\s+#.*$/, "").trim();
 }
 
 function findFlaggedFiles(entries) {
   return entries
     .filter((e) => e.type === "file" && (
+      (parseInt(e.mode, 8) & 0o111) !== 0 ||
       SCRIPT_EXTENSIONS.has(path.extname(e.path).toLowerCase()) ||
       /(^|\/)hooks?(\/|\.)/i.test(e.path)
     ))
