@@ -56,7 +56,7 @@ fi
 - 已安装 → 告知用户技能已安装，由用户决定是否使用。
 - 未安装 → 进入 Phase 3。
 
-## Phase 3: 解析来源并检查（只读，不写入）
+## Phase 3: 解析来源并检查（只读，不改动源目录）
 
 1. 只在本地已克隆的 marketplace 中查找（`~/.claude/plugins/marketplaces/`），不访问网络，不运行 `npx skills add`。
 2. 使用已校验的白名单名称查找技能目录。需要同时支持两种布局：
@@ -64,11 +64,16 @@ fi
    - 插件打包技能：`<marketplace>/plugins/<plugin>/skills/<skill>/SKILL.md`
 
 ```bash
-find "$HOME/.claude/plugins/marketplaces" -maxdepth 6 -type f -path "*/$SKILL_NAME/SKILL.md" 2>/dev/null
+# 保存查找输出并检查退出状态：某个 marketplace 无法读取时 find 会返回部分结果 + 非 0 状态
+if ! DISCOVERY_OUT=$(find "$HOME/.claude/plugins/marketplaces" -maxdepth 6 -type f -path "*/$SKILL_NAME/SKILL.md" 2>/dev/null); then
+  echo "SEARCH_FAILED: 无法读取部分 marketplace 目录，搜索不完整" >&2
+  exit 1
+fi
 ```
 
 3. 处理匹配结果（每条结果是 `SKILL.md` 路径，其所在目录即候选源目录）：
-   - **0 个**：告知用户 marketplace 中没有该技能并停止，不要下载。
+   - **`find` 退出状态非 0**：向用户报告搜索失败并停止，不要把部分结果当作完整匹配。
+   - **0 个**（仅当搜索成功退出时）：告知用户 marketplace 中没有该技能并停止，不要下载。
    - **多个**：列出全部候选（marketplace 名称 + 路径），让用户选择，不要默认取第一个。
    - **1 个**：进入检查。
    - 只接受包含 `SKILL.md` 的目录；没有 `SKILL.md` 的同名目录（例如插件根目录）不是有效候选，忽略。
@@ -77,6 +82,13 @@ find "$HOME/.claude/plugins/marketplaces" -maxdepth 6 -type f -path "*/$SKILL_NA
    - 递归检查源目录内是否存在符号链接：`find "$SRC" -type l -print`。只要发现任何符号链接（尤其是指向 `$SRC` 之外的），列出目标并拒绝安装。
    - 列出目录内全部文件与大小；如果包含可执行脚本或 hook（如 `.sh`、`.js`、`.py` 等），在报告中明确标出。
    - 读取 `$SRC/SKILL.md` 的 frontmatter，确认 `name` 字段与 `$SKILL_NAME` 一致。
+   - 记录源目录内容清单（用户批准的审批快照，用于 Phase 5 比对）：按相对路径排序的文件路径 + SHA-256：
+
+```bash
+MANIFEST="$(mktemp)"
+(cd "$SRC" && find . -type f -print0 | sort -z | xargs -0 sha256sum) > "$MANIFEST"
+```
+
    - 任何一项检查失败或来源可疑 → 停止并向用户说明原因。
 
 ## Phase 4: 请求用户明确确认
@@ -89,6 +101,7 @@ find "$HOME/.claude/plugins/marketplaces" -maxdepth 6 -type f -path "*/$SKILL_NA
 | 触发词 / 任务域 | 用户请求中命中的关键词 |
 | 来源 | marketplace 名称 + 源路径 + 仓库/作者（能从源文件获取时） |
 | 文件清单 | 文件数量、总大小、是否包含脚本或 hook |
+| 内容指纹 | Phase 3 清单摘要（文件数、总大小、各文件 SHA-256 前 8 位或完整清单） |
 | 目标路径 | `~/.claude/skills/<skill-name>` |
 
 - 得到用户明确同意（如“确认”“安装”“yes”）之前，**不得执行复制**。
@@ -97,19 +110,40 @@ find "$HOME/.claude/plugins/marketplaces" -maxdepth 6 -type f -path "*/$SKILL_NA
 
 ## Phase 5: 安装（仅限用户确认后）
 
+先复制到 `~/.claude/skills` 下的临时暂存目录，与 Phase 3 快照比对通过后再原子发布：
+
 ```bash
 SRC="<Phase 3 已检查的源路径>"
+MANIFEST="<Phase 3 记录的清单文件>"
 DST="$HOME/.claude/skills/$SKILL_NAME"
 
+# 复制前再次确认技能名在白名单内且 SRC 是 Phase 3 检查过的真实路径
 # 目标已存在则不覆盖
 if [ -e "$DST" ]; then echo "already exists, skip"; exit 1; fi
 
 # 首次安装时 ~/.claude/skills 可能还不存在
 mkdir -p "$HOME/.claude/skills"
-cp -R "$SRC" "$DST"
+STAGE="$(mktemp -d "$HOME/.claude/skills/.stage-$SKILL_NAME.XXXXXX")"
+
+# 复制到同一文件系统下的暂存目录
+cp -R "$SRC" "$STAGE/$SKILL_NAME"
+
+# 校验暂存副本与用户批准的 Phase 3 快照一致（无符号链接 + 路径/SHA-256 完全相同）
+if [ -n "$(find "$STAGE/$SKILL_NAME" -type l -print)" ]; then
+  echo "symlink detected in staged copy" >&2; rm -rf "$STAGE"; exit 1
+fi
+(cd "$STAGE/$SKILL_NAME" && find . -type f -print0 | sort -z | xargs -0 sha256sum) > "$STAGE/manifest.after"
+if ! diff -u "$MANIFEST" "$STAGE/manifest.after"; then
+  echo "source changed since approval — aborting" >&2; rm -rf "$STAGE"; exit 1
+fi
+
+# 发布前再次检查目标不存在，然后单次 mv 原子发布
+if [ -e "$DST" ]; then echo "already exists, skip"; rm -rf "$STAGE"; exit 1; fi
+mv "$STAGE/$SKILL_NAME" "$DST"
+rm -rf "$STAGE"
 ```
 
-- 复制前再次确认 `$SKILL_NAME` 在白名单内，且 `$SRC` 是 Phase 3 检查过的真实路径。
+- 任何校验失败都删除暂存目录并停止，不得发布到 `$DST`。
 - 安装后检查 `$DST/SKILL.md` 存在。
 - 写入结构化审计日志（见规则 8）。
 
@@ -120,8 +154,8 @@ cp -R "$SRC" "$DST"
 
 ## 重要规则
 
-1. **先确认后安装**：安装前必须展示技能名、来源、作者、文件清单，并等待用户明确确认。
-2. **来源检查**：只从本地已克隆 marketplace 解析（支持独立技能与插件打包技能布局）；拒绝符号链接逃逸及源目录内任何符号链接；只读检查源目录文件与脚本。
+1. **先确认后安装**：安装前必须展示技能名、来源、作者、文件清单与 SHA-256 摘要，并等待用户明确确认。
+2. **来源检查**：只从本地已克隆 marketplace 解析（支持独立技能与插件打包技能布局）；拒绝符号链接逃逸及源目录内任何符号链接；搜索失败（`find` 非 0）必须停止；安装前在暂存目录比对批准的 SHA-256 快照后原子发布。
 3. **白名单技能名**：只允许 Phase 1 表中的 17 个技能名。
 4. **不覆盖**：目标目录已存在时跳过并告知用户。
 5. **不自动执行**：安装后只提示用户调用，不自动使用 Skill 工具。
