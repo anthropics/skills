@@ -94,10 +94,24 @@ else
   exit 1
 fi
 
-# 先检查源目录本身没有符号链接
-if [ -n "$(find "$SRC" -type l -print)" ]; then
-  echo "SYMLINK_REJECTED: 源目录包含符号链接，拒绝安装" >&2
-  find "$SRC" -type l -print >&2
+# 选择可用的 stat 权限格式（GNU: stat -c '%a %n'；macOS/BSD: stat -f '%Lp %N'）
+if stat -c '%a %n' / >/dev/null 2>&1; then
+  STAT_CMD=(stat -c '%a %n')
+elif stat -f '%Lp %N' / >/dev/null 2>&1; then
+  STAT_CMD=(stat -f '%Lp %N')
+else
+  echo "PREREQUISITE_MISSING: 需要支持 -c '%a %n' 或 -f '%Lp %N' 的 stat" >&2
+  exit 1
+fi
+
+# 检查源目录只包含普通文件和目录（拒绝符号链接、FIFO 等特殊文件）；find 本身失败也必须停止
+if ! NON_REG=$(find "$SRC" \( ! -type f ! -type d \) -print); then
+  echo "SCAN_FAILED: 无法检查源目录条目类型" >&2
+  exit 1
+fi
+if [ -n "$NON_REG" ]; then
+  echo "NON_REGULAR_ENTRY: 源目录包含非常规文件，拒绝安装" >&2
+  printf '%s\n' "$NON_REG" >&2
   exit 1
 fi
 
@@ -116,19 +130,32 @@ echo "SNAPSHOT=$SNAP"
 ```
 
    - 用 `realpath` / `readlink -f` 确认 `$SRC` 的真实路径仍位于 `~/.claude/plugins/marketplaces/` 之内；若通过符号链接指向外部路径，拒绝安装。
-   - 对快照再次递归检查符号链接：`find "$SNAP" -type l -print`；只要发现任何符号链接，列出目标并拒绝安装。
+   - 对快照递归检查条目类型：只允许普通文件与目录；发现符号链接、FIFO 或其他特殊文件即列出并拒绝安装。
    - 列出 `$SNAP` 内全部文件与大小；如果包含可执行脚本或 hook（如 `.sh`、`.js`、`.py` 等），在报告中明确标出。
    - 读取 `$SNAP/SKILL.md` 的 frontmatter，确认 `name` 字段与 `$SKILL_NAME` 一致。
-   - 记录快照内容清单（用户批准的审批快照，用于 Phase 5 比对）：按相对路径排序的文件路径 + SHA-256，并输出清单路径与内容：
+   - 记录快照内容清单（用户批准的审批快照，用于 Phase 5 比对）：按相对路径排序的 SHA-256 + 权限模式（含可执行位），并输出清单路径与内容：
 
 ```bash
+# 快照只允许普通文件与目录（拒绝符号链接、FIFO 等特殊文件）
+if ! NON_REG=$(find "$SNAP" \( ! -type f ! -type d \) -print); then
+  echo "SCAN_FAILED: 无法检查快照条目类型" >&2
+  rm -rf "$SNAP_ROOT"
+  exit 1
+fi
+if [ -n "$NON_REG" ]; then
+  echo "NON_REGULAR_ENTRY: 快照包含非常规文件，拒绝安装" >&2
+  printf '%s\n' "$NON_REG" >&2
+  rm -rf "$SNAP_ROOT"
+  exit 1
+fi
 if ! MANIFEST=$(mktemp); then
   echo "MANIFEST_FAILED: 无法创建清单文件" >&2
   rm -rf "$SNAP_ROOT"
   exit 1
 fi
-if ! (set -o pipefail; cd "$SNAP" && find . -type f -print0 | sort -z | xargs -0 "${HASH_CMD[@]}") > "$MANIFEST"; then
-  echo "MANIFEST_FAILED: 计算 SHA-256 清单失败" >&2
+if ! { (set -o pipefail; cd "$SNAP" && find . -type f -print0 | sort -z | xargs -0 "${HASH_CMD[@]}") &&
+       (set -o pipefail; cd "$SNAP" && find . -type f -print0 | sort -z | xargs -0 "${STAT_CMD[@]}"); } > "$MANIFEST"; then
+  echo "MANIFEST_FAILED: 计算清单失败" >&2
   rm -rf "$SNAP_ROOT" "$MANIFEST"
   exit 1
 fi
@@ -148,7 +175,7 @@ cat "$MANIFEST"
 | 触发词 / 任务域 | 用户请求中命中的关键词 |
 | 来源 | marketplace 名称 + 源路径 + 仓库/作者（能从源文件获取时） |
 | 文件清单 | 文件数量、总大小、是否包含脚本或 hook |
-| 内容指纹 | 上面的 SHA-256 清单（文件数、总大小、各文件哈希或摘要） |
+| 内容指纹 | 上面的 SHA-256 与权限模式清单（文件数、总大小、各文件哈希或摘要） |
 | 目标路径 | `~/.claude/skills/<skill-name>` |
 
 - 得到用户明确同意（如“确认”“安装”“yes”）之前，**不得发布到 `~/.claude/skills`**。
@@ -175,6 +202,16 @@ else
   exit 1
 fi
 
+# 重新选择 stat 权限格式（同 Phase 3）
+if stat -c '%a %n' / >/dev/null 2>&1; then
+  STAT_CMD=(stat -c '%a %n')
+elif stat -f '%Lp %N' / >/dev/null 2>&1; then
+  STAT_CMD=(stat -f '%Lp %N')
+else
+  echo "PREREQUISITE_MISSING: 需要支持 -c '%a %n' 或 -f '%Lp %N' 的 stat" >&2
+  exit 1
+fi
+
 # 复制前再次确认技能名在白名单内且 SNAP 是 Phase 3 输出的快照路径
 # 目标已存在则不覆盖
 if [ -e "$DST" ]; then echo "already exists, skip"; exit 1; fi
@@ -183,11 +220,15 @@ if [ -e "$DST" ]; then echo "already exists, skip"; exit 1; fi
 mkdir -p "$HOME/.claude/skills"
 STAGE="$(mktemp -d "$HOME/.claude/skills/.stage-$SKILL_NAME.XXXXXX")"
 
-# 复核快照自批准以来未被修改，且不含符号链接
-if [ -n "$(find "$SNAP" -type l -print)" ]; then
-  echo "symlink detected in snapshot" >&2; rm -rf "$STAGE" "$SNAP_ROOT"; exit 1
+# 复核快照自批准以来未被修改、只含普通文件与目录
+if ! NON_REG=$(find "$SNAP" \( ! -type f ! -type d \) -print); then
+  echo "SCAN_FAILED: 无法检查快照条目类型" >&2; rm -rf "$STAGE" "$SNAP_ROOT"; exit 1
 fi
-if ! (set -o pipefail; cd "$SNAP" && find . -type f -print0 | sort -z | xargs -0 "${HASH_CMD[@]}") > "$STAGE/manifest.snapshot"; then
+if [ -n "$NON_REG" ]; then
+  echo "NON_REGULAR_ENTRY: 快照包含非常规文件，拒绝安装" >&2; printf '%s\n' "$NON_REG" >&2; rm -rf "$STAGE" "$SNAP_ROOT"; exit 1
+fi
+if ! { (set -o pipefail; cd "$SNAP" && find . -type f -print0 | sort -z | xargs -0 "${HASH_CMD[@]}") &&
+       (set -o pipefail; cd "$SNAP" && find . -type f -print0 | sort -z | xargs -0 "${STAT_CMD[@]}"); } > "$STAGE/manifest.snapshot"; then
   echo "MANIFEST_FAILED: 无法计算快照清单" >&2; rm -rf "$STAGE" "$SNAP_ROOT"; exit 1
 fi
 if ! diff -u "$MANIFEST" "$STAGE/manifest.snapshot"; then
@@ -196,10 +237,14 @@ fi
 
 # 复制到同一文件系统下的暂存目录并校验副本
 cp -R "$SNAP" "$STAGE/$SKILL_NAME"
-if [ -n "$(find "$STAGE/$SKILL_NAME" -type l -print)" ]; then
-  echo "symlink detected in staged copy" >&2; rm -rf "$STAGE" "$SNAP_ROOT"; exit 1
+if ! NON_REG=$(find "$STAGE/$SKILL_NAME" \( ! -type f ! -type d \) -print); then
+  echo "SCAN_FAILED: 无法检查暂存副本条目类型" >&2; rm -rf "$STAGE" "$SNAP_ROOT"; exit 1
 fi
-if ! (set -o pipefail; cd "$STAGE/$SKILL_NAME" && find . -type f -print0 | sort -z | xargs -0 "${HASH_CMD[@]}") > "$STAGE/manifest.after"; then
+if [ -n "$NON_REG" ]; then
+  echo "NON_REGULAR_ENTRY: 暂存副本包含非常规文件，拒绝安装" >&2; printf '%s\n' "$NON_REG" >&2; rm -rf "$STAGE" "$SNAP_ROOT"; exit 1
+fi
+if ! { (set -o pipefail; cd "$STAGE/$SKILL_NAME" && find . -type f -print0 | sort -z | xargs -0 "${HASH_CMD[@]}") &&
+       (set -o pipefail; cd "$STAGE/$SKILL_NAME" && find . -type f -print0 | sort -z | xargs -0 "${STAT_CMD[@]}"); } > "$STAGE/manifest.after"; then
   echo "MANIFEST_FAILED: 无法计算暂存副本清单" >&2; rm -rf "$STAGE" "$SNAP_ROOT"; exit 1
 fi
 if ! diff -u "$MANIFEST" "$STAGE/manifest.after"; then
@@ -208,11 +253,15 @@ fi
 
 # 发布前再次检查目标不存在，然后单次 mv 原子发布
 if [ -e "$DST" ]; then echo "already exists, skip"; rm -rf "$STAGE" "$SNAP_ROOT"; exit 1; fi
-mv "$STAGE/$SKILL_NAME" "$DST"
+if ! mv "$STAGE/$SKILL_NAME" "$DST"; then
+  echo "PUBLISH_FAILED: 无法发布到 $DST（保留已批准快照供重试）" >&2
+  rm -rf "$STAGE"
+  exit 1
+fi
 rm -rf "$STAGE" "$SNAP_ROOT"
 ```
 
-- 任何校验失败都删除暂存目录，不得发布到 `$DST`。
+- 任何校验失败都删除暂存目录与快照，不得发布到 `$DST`；发布（`mv`）失败时删除暂存目录、保留已批准快照并报错退出。
 - 安装后检查 `$DST/SKILL.md` 存在。
 - 写入结构化审计日志（见规则 8）。
 
@@ -223,8 +272,8 @@ rm -rf "$STAGE" "$SNAP_ROOT"
 
 ## 重要规则
 
-1. **先确认后安装**：安装前必须展示技能名、来源、作者、文件清单与 SHA-256 摘要，并等待用户明确确认。
-2. **来源检查**：只从本地已克隆 marketplace 解析（支持独立技能与插件打包技能布局）；拒绝符号链接逃逸及源目录内任何符号链接；搜索失败（`find` 非 0）必须停止；检查与哈希都基于 Phase 3 冻结的临时快照，安装前在暂存目录比对批准的 SHA-256 清单后原子发布。
+1. **先确认后安装**：安装前必须展示技能名、来源、作者、文件清单与 SHA-256/权限模式清单，并等待用户明确确认。
+2. **来源检查**：只从本地已克隆 marketplace 解析（支持独立技能与插件打包技能布局）；拒绝符号链接逃逸及任何非常规文件（FIFO、设备、符号链接等）；搜索失败（`find` 非 0）必须停止；检查与哈希都基于 Phase 3 冻结的临时快照，安装前在暂存目录比对批准的 SHA-256/权限模式清单后原子发布。
 3. **白名单技能名**：只允许 Phase 1 表中的 17 个技能名。
 4. **不覆盖**：目标目录已存在时跳过并告知用户。
 5. **不自动执行**：安装后只提示用户调用，不自动使用 Skill 工具。
