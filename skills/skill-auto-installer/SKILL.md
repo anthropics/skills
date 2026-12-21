@@ -59,20 +59,24 @@ fi
 ## Phase 3: 解析来源并检查（只读，不写入）
 
 1. 只在本地已克隆的 marketplace 中查找（`~/.claude/plugins/marketplaces/`），不访问网络，不运行 `npx skills add`。
-2. 使用已校验的白名单名称查找目录（最多 3 层）：
+2. 使用已校验的白名单名称查找技能目录。需要同时支持两种布局：
+   - 独立技能：`<marketplace>/skills/<skill>/SKILL.md`
+   - 插件打包技能：`<marketplace>/plugins/<plugin>/skills/<skill>/SKILL.md`
 
 ```bash
-find "$HOME/.claude/plugins/marketplaces" -maxdepth 3 -type d -name "$SKILL_NAME" 2>/dev/null
+find "$HOME/.claude/plugins/marketplaces" -maxdepth 6 -type f -path "*/$SKILL_NAME/SKILL.md" 2>/dev/null
 ```
 
-3. 处理匹配结果：
+3. 处理匹配结果（每条结果是 `SKILL.md` 路径，其所在目录即候选源目录）：
    - **0 个**：告知用户 marketplace 中没有该技能并停止，不要下载。
    - **多个**：列出全部候选（marketplace 名称 + 路径），让用户选择，不要默认取第一个。
    - **1 个**：进入检查。
-4. 对选定的源目录做只读检查：
-   - 用 `realpath` / `readlink -f` 确认真实路径仍位于 `~/.claude/plugins/marketplaces/` 之内；若通过符号链接指向外部路径，拒绝安装。
+   - 只接受包含 `SKILL.md` 的目录；没有 `SKILL.md` 的同名目录（例如插件根目录）不是有效候选，忽略。
+4. 对选定的源目录 `SRC` 做只读检查：
+   - 用 `realpath` / `readlink -f` 确认 `$SRC` 的真实路径仍位于 `~/.claude/plugins/marketplaces/` 之内；若通过符号链接指向外部路径，拒绝安装。
+   - 递归检查源目录内是否存在符号链接：`find "$SRC" -type l -print`。只要发现任何符号链接（尤其是指向 `$SRC` 之外的），列出目标并拒绝安装。
    - 列出目录内全部文件与大小；如果包含可执行脚本或 hook（如 `.sh`、`.js`、`.py` 等），在报告中明确标出。
-   - 读取源目录 `SKILL.md` 的 frontmatter，确认 `name` 字段与 `$SKILL_NAME` 一致。
+   - 读取 `$SRC/SKILL.md` 的 frontmatter，确认 `name` 字段与 `$SKILL_NAME` 一致。
    - 任何一项检查失败或来源可疑 → 停止并向用户说明原因。
 
 ## Phase 4: 请求用户明确确认
@@ -100,6 +104,8 @@ DST="$HOME/.claude/skills/$SKILL_NAME"
 # 目标已存在则不覆盖
 if [ -e "$DST" ]; then echo "already exists, skip"; exit 1; fi
 
+# 首次安装时 ~/.claude/skills 可能还不存在
+mkdir -p "$HOME/.claude/skills"
 cp -R "$SRC" "$DST"
 ```
 
@@ -115,7 +121,7 @@ cp -R "$SRC" "$DST"
 ## 重要规则
 
 1. **先确认后安装**：安装前必须展示技能名、来源、作者、文件清单，并等待用户明确确认。
-2. **来源检查**：只从本地已克隆 marketplace 解析；拒绝符号链接逃逸；只读检查源目录文件与脚本。
+2. **来源检查**：只从本地已克隆 marketplace 解析（支持独立技能与插件打包技能布局）；拒绝符号链接逃逸及源目录内任何符号链接；只读检查源目录文件与脚本。
 3. **白名单技能名**：只允许 Phase 1 表中的 17 个技能名。
 4. **不覆盖**：目标目录已存在时跳过并告知用户。
 5. **不自动执行**：安装后只提示用户调用，不自动使用 Skill 工具。
