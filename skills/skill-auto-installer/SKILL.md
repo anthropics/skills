@@ -101,10 +101,17 @@ if [ -n "$(find "$SRC" -type l -print)" ]; then
   exit 1
 fi
 
-# 冻结检查快照（放在临时目录，不影响 ~/.claude/skills）
-SNAP_ROOT="$(mktemp -d)"
+# 冻结检查快照（放在临时目录，不影响 ~/.claude/skills）；mktemp 或复制失败都必须停止
+if ! SNAP_ROOT=$(mktemp -d); then
+  echo "SNAPSHOT_FAILED: 无法创建临时目录" >&2
+  exit 1
+fi
 SNAP="$SNAP_ROOT/$SKILL_NAME"
-cp -R "$SRC" "$SNAP"
+if ! cp -R "$SRC" "$SNAP"; then
+  echo "SNAPSHOT_FAILED: 复制快照失败，已删除不完整快照" >&2
+  rm -rf "$SNAP_ROOT"
+  exit 1
+fi
 echo "SNAPSHOT=$SNAP"
 ```
 
