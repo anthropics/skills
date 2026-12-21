@@ -122,8 +122,16 @@ echo "SNAPSHOT=$SNAP"
    - 记录快照内容清单（用户批准的审批快照，用于 Phase 5 比对）：按相对路径排序的文件路径 + SHA-256，并输出清单路径与内容：
 
 ```bash
-MANIFEST="$(mktemp)"
-(cd "$SNAP" && find . -type f -print0 | sort -z | xargs -0 "${HASH_CMD[@]}") > "$MANIFEST"
+if ! MANIFEST=$(mktemp); then
+  echo "MANIFEST_FAILED: 无法创建清单文件" >&2
+  rm -rf "$SNAP_ROOT"
+  exit 1
+fi
+if ! (set -o pipefail; cd "$SNAP" && find . -type f -print0 | sort -z | xargs -0 "${HASH_CMD[@]}") > "$MANIFEST"; then
+  echo "MANIFEST_FAILED: 计算 SHA-256 清单失败" >&2
+  rm -rf "$SNAP_ROOT" "$MANIFEST"
+  exit 1
+fi
 echo "MANIFEST=$MANIFEST"
 cat "$MANIFEST"
 ```
@@ -179,7 +187,9 @@ STAGE="$(mktemp -d "$HOME/.claude/skills/.stage-$SKILL_NAME.XXXXXX")"
 if [ -n "$(find "$SNAP" -type l -print)" ]; then
   echo "symlink detected in snapshot" >&2; rm -rf "$STAGE" "$SNAP_ROOT"; exit 1
 fi
-(cd "$SNAP" && find . -type f -print0 | sort -z | xargs -0 "${HASH_CMD[@]}") > "$STAGE/manifest.snapshot"
+if ! (set -o pipefail; cd "$SNAP" && find . -type f -print0 | sort -z | xargs -0 "${HASH_CMD[@]}") > "$STAGE/manifest.snapshot"; then
+  echo "MANIFEST_FAILED: 无法计算快照清单" >&2; rm -rf "$STAGE" "$SNAP_ROOT"; exit 1
+fi
 if ! diff -u "$MANIFEST" "$STAGE/manifest.snapshot"; then
   echo "snapshot changed since approval — aborting" >&2; rm -rf "$STAGE" "$SNAP_ROOT"; exit 1
 fi
@@ -189,7 +199,9 @@ cp -R "$SNAP" "$STAGE/$SKILL_NAME"
 if [ -n "$(find "$STAGE/$SKILL_NAME" -type l -print)" ]; then
   echo "symlink detected in staged copy" >&2; rm -rf "$STAGE" "$SNAP_ROOT"; exit 1
 fi
-(cd "$STAGE/$SKILL_NAME" && find . -type f -print0 | sort -z | xargs -0 "${HASH_CMD[@]}") > "$STAGE/manifest.after"
+if ! (set -o pipefail; cd "$STAGE/$SKILL_NAME" && find . -type f -print0 | sort -z | xargs -0 "${HASH_CMD[@]}") > "$STAGE/manifest.after"; then
+  echo "MANIFEST_FAILED: 无法计算暂存副本清单" >&2; rm -rf "$STAGE" "$SNAP_ROOT"; exit 1
+fi
 if ! diff -u "$MANIFEST" "$STAGE/manifest.after"; then
   echo "staged copy does not match approval snapshot — aborting" >&2; rm -rf "$STAGE" "$SNAP_ROOT"; exit 1
 fi
