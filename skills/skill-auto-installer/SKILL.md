@@ -126,6 +126,12 @@ if ! cp -Rp "$SRC" "$SNAP"; then
   rm -rf "$SNAP_ROOT"
   exit 1
 fi
+# 规范化快照权限：去除组和其他用户的写权限（保留所有者权限与可执行位）
+if ! chmod -R go-w "$SNAP"; then
+  echo "CHMOD_FAILED: 无法规范化快照权限" >&2
+  rm -rf "$SNAP_ROOT"
+  exit 1
+fi
 echo "SNAPSHOT=$SNAP"
 ```
 
@@ -133,7 +139,7 @@ echo "SNAPSHOT=$SNAP"
    - 对快照递归检查条目类型：只允许普通文件与目录；发现符号链接、FIFO 或其他特殊文件即列出并拒绝安装。
    - 列出 `$SNAP` 内全部文件与大小；如果包含可执行脚本或 hook（如 `.sh`、`.js`、`.py` 等），在报告中明确标出。
    - 读取 `$SNAP/SKILL.md` 的 frontmatter，确认 `name` 字段与 `$SKILL_NAME` 一致。
-   - 记录快照内容清单（用户批准的审批快照，用于 Phase 5 比对）：按相对路径排序的 SHA-256 + 权限模式（含可执行位），并输出清单路径与内容：
+   - 记录快照内容清单（用户批准的审批快照，用于 Phase 5 比对）：按相对路径排序的 SHA-256 + 规范化后的权限模式（已通过 `chmod -R go-w` 去除组/其他用户写权限，保留可执行位），并输出清单路径与内容：
 
 ```bash
 # 快照只允许普通文件与目录（拒绝符号链接、FIFO 等特殊文件）
@@ -253,11 +259,18 @@ if ! diff -u "$MANIFEST" "$STAGE/manifest.after"; then
   echo "staged copy does not match approval snapshot — aborting" >&2; rm -rf "$STAGE" "$SNAP_ROOT"; exit 1
 fi
 
-# 发布前再次检查目标不存在，然后单次 mv 原子发布
+# 发布前再次检查目标不存在（快速失败），然后用 mkdir 原子抢占目标目录名：
+# mkdir 在 $DST 已存在（文件/目录/符号链接）时必定失败，不会覆盖或嵌套进已有目录
 if [ -e "$DST" ]; then echo "already exists, skip"; rm -rf "$STAGE" "$SNAP_ROOT"; exit 1; fi
-if ! mv "$STAGE/$SKILL_NAME" "$DST"; then
-  echo "PUBLISH_FAILED: 无法发布到 $DST（保留已批准快照供重试）" >&2
-  rm -rf "$STAGE"
+if ! mkdir "$DST"; then
+  echo "PUBLISH_FAILED: 目标 $DST 已存在，拒绝覆盖" >&2; rm -rf "$STAGE" "$SNAP_ROOT"; exit 1
+fi
+# 同一文件系统内把已校验暂存副本的条目（含隐藏文件）移入已抢占的目标目录
+if ! (cd "$STAGE/$SKILL_NAME" && shopt -s dotglob nullglob && for entry in *; do
+        mv -- "$entry" "$DST/" || exit 1
+      done); then
+  echo "PUBLISH_FAILED: 发布中断，已回滚新建的目标目录（保留已批准快照供重试）" >&2
+  rm -rf "$DST" "$STAGE"
   exit 1
 fi
 rm -rf "$STAGE" "$SNAP_ROOT"
