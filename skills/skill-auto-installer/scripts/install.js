@@ -224,20 +224,53 @@ function applyModes(treeRoot, entries) {
   }
 }
 
+function parseYamlQuoted(raw) {
+  const quote = raw[0];
+  let value = "";
+  let i = 1;
+  while (i < raw.length) {
+    const ch = raw[i];
+    if (quote === "'") {
+      if (ch === "'") {
+        if (raw[i + 1] === "'") {
+          value += "'";
+          i += 2;
+          continue;
+        }
+        const rest = raw.slice(i + 1).trim();
+        if (rest !== "" && !rest.startsWith("#")) return null;
+        return value.trim();
+      }
+      value += ch;
+      i += 1;
+    } else {
+      if (ch === "\\") {
+        const next = raw[i + 1];
+        const escapes = { "\"": "\"", "\\": "\\", "n": "\n", "t": "\t", "r": "\r" };
+        if (next === undefined || !(next in escapes)) return null;
+        value += escapes[next];
+        i += 2;
+        continue;
+      }
+      if (ch === "\"") {
+        const rest = raw.slice(i + 1).trim();
+        if (rest !== "" && !rest.startsWith("#")) return null;
+        return value.trim();
+      }
+      value += ch;
+      i += 1;
+    }
+  }
+  return null; // Unterminated quoted scalar.
+}
+
 function frontmatterName(markdown) {
   const block = markdown.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
   if (!block) return null;
   const nameLine = block[1].match(/^name:\s*(.+?)\s*$/m);
   if (!nameLine) return null;
   const raw = nameLine[1].trim();
-  if (raw.startsWith("\"")) {
-    const quoted = raw.match(/^"([^"]*)"/);
-    return quoted ? quoted[1].trim() : null;
-  }
-  if (raw.startsWith("'")) {
-    const quoted = raw.match(/^'([^']*)'/);
-    return quoted ? quoted[1].trim() : null;
-  }
+  if (raw.startsWith("\"") || raw.startsWith("'")) return parseYamlQuoted(raw);
   // Strip an inline YAML comment (only when preceded by whitespace).
   return raw.replace(/\s+#.*$/, "").trim();
 }

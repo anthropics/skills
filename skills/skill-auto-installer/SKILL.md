@@ -9,7 +9,7 @@ license: MIT
 根据用户意图推荐技能；如果技能缺失，用本技能目录下的 `scripts/install.js` 完成只读检查、用户确认与安全安装。该脚本统一处理白名单校验、marketplace 搜索、只读快照、SHA-256 + 权限模式清单、暂存校验与原子目录发布。
 
 > `SKILL_DIR` 必须是**本 `SKILL.md` 所在目录的绝对路径**（不是用户的项目目录）。例如安装到 `~/.claude/skills/skill-auto-installer/` 时：
-> `SKILL_DIR="$HOME/.claude/skills/skill-auto-installer"`。所有 `node "$SKILL_DIR/scripts/install.js" ...` 命令都从这个绝对路径运行。
+> `SKILL_DIR="$HOME/.claude/skills/skill-auto-installer"`。每次命令都可能在**全新的 shell** 中运行，因此下面每个代码块都会先重新设置 `SKILL_DIR`（不要依赖上一次命令的环境变量）；请把示例路径替换为实际技能目录的绝对路径。
 
 > 安全底线：**不静默安装、不自动执行新技能、不下载远程内容、不覆盖已有技能、不修改 marketplace。**
 
@@ -44,6 +44,8 @@ license: MIT
 运行：
 
 ```bash
+# 每个新 shell 都先设置 SKILL_DIR（本 SKILL.md 所在目录的绝对路径）
+SKILL_DIR="<本 SKILL.md 所在目录的绝对路径，例如 $HOME/.claude/skills/skill-auto-installer>"
 node "$SKILL_DIR/scripts/install.js" inspect <skill-name>
 ```
 
@@ -72,7 +74,7 @@ node "$SKILL_DIR/scripts/install.js" inspect <skill-name>
 | 目标路径 | `~/.claude/skills/<skill-name>` |
 
 - 得到用户明确同意（如“确认”“安装”“yes”）之前，**不得运行 `publish`**。
-- 用户拒绝或未回答：运行 `node "$SKILL_DIR/scripts/install.js" discard "<snapshotDir>"` 清理临时快照并停止。
+- 用户拒绝或未回答：运行 `SKILL_DIR="<本 SKILL.md 所在目录的绝对路径>"; node "$SKILL_DIR/scripts/install.js" discard "<snapshotDir>"` 清理临时快照并停止。
 - 一个请求匹配多个技能时，对每个技能分别 `inspect` → 确认 → `publish`。
 
 ## Phase 4: 安装（仅限用户确认后）
@@ -80,6 +82,8 @@ node "$SKILL_DIR/scripts/install.js" inspect <skill-name>
 运行（可把用户请求中的触发词放进 `--trigger`）：
 
 ```bash
+# 新 shell 中重新设置 SKILL_DIR
+SKILL_DIR="<本 SKILL.md 所在目录的绝对路径，例如 $HOME/.claude/skills/skill-auto-installer>"
 node "$SKILL_DIR/scripts/install.js" publish <skill-name> "<snapshotDir>" --trigger "<触发关键词>"
 ```
 
