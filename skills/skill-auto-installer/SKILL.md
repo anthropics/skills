@@ -121,7 +121,7 @@ if ! SNAP_ROOT=$(mktemp -d); then
   exit 1
 fi
 SNAP="$SNAP_ROOT/$SKILL_NAME"
-if ! cp -R "$SRC" "$SNAP"; then
+if ! cp -Rp "$SRC" "$SNAP"; then
   echo "SNAPSHOT_FAILED: 复制快照失败，已删除不完整快照" >&2
   rm -rf "$SNAP_ROOT"
   exit 1
@@ -235,8 +235,10 @@ if ! diff -u "$MANIFEST" "$STAGE/manifest.snapshot"; then
   echo "snapshot changed since approval — aborting" >&2; rm -rf "$STAGE" "$SNAP_ROOT"; exit 1
 fi
 
-# 复制到同一文件系统下的暂存目录并校验副本
-cp -R "$SNAP" "$STAGE/$SKILL_NAME"
+# 复制到同一文件系统下的暂存目录并校验副本（保留已批准的权限模式，检查复制退出状态）
+if ! cp -Rp "$SNAP" "$STAGE/$SKILL_NAME"; then
+  echo "STAGE_COPY_FAILED: 无法复制到暂存目录" >&2; rm -rf "$STAGE" "$SNAP_ROOT"; exit 1
+fi
 if ! NON_REG=$(find "$STAGE/$SKILL_NAME" \( ! -type f ! -type d \) -print); then
   echo "SCAN_FAILED: 无法检查暂存副本条目类型" >&2; rm -rf "$STAGE" "$SNAP_ROOT"; exit 1
 fi
