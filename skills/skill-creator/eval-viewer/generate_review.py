@@ -276,7 +276,15 @@ def generate_html(
     if benchmark:
         embedded["benchmark"] = benchmark
 
-    data_json = json.dumps(embedded)
+    # json.dumps does not escape HTML-sensitive characters. Eval outputs are
+    # model-generated, so treat them as untrusted: escape <, > and & to keep
+    # data from closing the surrounding <script> element in viewer.html.
+    data_json = (
+        json.dumps(embedded)
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("&", "\\u0026")
+    )
 
     return template.replace("/*__EMBEDDED_DATA__*/", f"const EMBEDDED_DATA = {data_json};")
 
