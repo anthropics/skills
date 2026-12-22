@@ -225,7 +225,7 @@ Load these resources as needed during development:
 - **TypeScript SDK (v1, existing v1 projects only)**: Fetch from `https://raw.githubusercontent.com/modelcontextprotocol/typescript-sdk/v1.x/README.md`
 
 ### Language-Specific Implementation Guides (Load During Phase 2)
-- [🐍 Python Implementation Guide](./reference/python_mcp_server.md) - Complete Python/FastMCP guide with:
+- [🐍 Python Implementation Guide](./reference/python_mcp_server.md) - Complete Python guide for `mcp` 2.x (`MCPServer`) with:
   - Server initialization patterns
   - Pydantic model examples
   - Tool registration with `@mcp.tool`
