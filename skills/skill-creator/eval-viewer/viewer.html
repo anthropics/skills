@@ -873,35 +873,60 @@
       const summary = grading.summary || {};
       const expectations = grading.expectations || [];
 
-      let html = '<div style="padding: 1rem;">';
+      content.textContent = "";
+      const wrapper = document.createElement("div");
+      wrapper.style.padding = "1rem";
 
       // Summary line
       const passRate = summary.pass_rate != null
         ? Math.round(summary.pass_rate * 100) + "%"
         : "?";
       const badgeClass = summary.pass_rate >= 0.8 ? "grade-pass" : summary.pass_rate >= 0.5 ? "" : "grade-fail";
-      html += '<div class="grades-summary">';
-      html += '<span class="grade-badge ' + badgeClass + '">' + passRate + '</span>';
-      html += '<span>' + (summary.passed || 0) + ' passed, ' + (summary.failed || 0) + ' failed of ' + (summary.total || 0) + '</span>';
-      html += '</div>';
+      
+      const summaryDiv = document.createElement("div");
+      summaryDiv.className = "grades-summary";
+      
+      const badgeSpan = document.createElement("span");
+      badgeSpan.className = "grade-badge " + badgeClass;
+      badgeSpan.textContent = passRate;
+      summaryDiv.appendChild(badgeSpan);
+
+      const textSpan = document.createElement("span");
+      textSpan.textContent = (summary.passed || 0) + " passed, " + (summary.failed || 0) + " failed of " + (summary.total || 0);
+      summaryDiv.appendChild(textSpan);
+      
+      wrapper.appendChild(summaryDiv);
 
       // Assertions list
-      html += '<ul class="assertion-list">';
+      const ul = document.createElement("ul");
+      ul.className = "assertion-list";
       for (const exp of expectations) {
         const statusClass = exp.passed ? "pass" : "fail";
         const statusIcon = exp.passed ? "\u2713" : "\u2717";
-        html += '<li class="assertion-item">';
-        html += '<span class="assertion-status ' + statusClass + '">' + statusIcon + '</span>';
-        html += '<span>' + escapeHtml(exp.text) + '</span>';
-        if (exp.evidence) {
-          html += '<div class="assertion-evidence">' + escapeHtml(exp.evidence) + '</div>';
-        }
-        html += '</li>';
-      }
-      html += '</ul>';
+        
+        const li = document.createElement("li");
+        li.className = "assertion-item";
 
-      html += '</div>';
-      content.innerHTML = html;
+        const statusSpan = document.createElement("span");
+        statusSpan.className = "assertion-status " + statusClass;
+        statusSpan.textContent = statusIcon;
+        li.appendChild(statusSpan);
+
+        const expTextSpan = document.createElement("span");
+        expTextSpan.textContent = exp.text;
+        li.appendChild(expTextSpan);
+
+        if (exp.evidence) {
+          const evidenceDiv = document.createElement("div");
+          evidenceDiv.className = "assertion-evidence";
+          evidenceDiv.textContent = exp.evidence;
+          li.appendChild(evidenceDiv);
+        }
+
+        ul.appendChild(li);
+      }
+      wrapper.appendChild(ul);
+      content.appendChild(wrapper);
     }
 
     function toggleGrades() {
