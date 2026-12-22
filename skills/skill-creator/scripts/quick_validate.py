@@ -39,7 +39,14 @@ def validate_skill(skill_path):
         return False, f"Invalid YAML in frontmatter: {e}"
 
     # Define allowed properties
-    ALLOWED_PROPERTIES = {'name', 'description', 'license', 'allowed-tools', 'metadata', 'compatibility'}
+    # The Agent Skills fields plus the Claude Code frontmatter fields from
+    # https://code.claude.com/docs/en/skills#frontmatter-reference
+    ALLOWED_PROPERTIES = {
+        'name', 'description', 'license', 'allowed-tools', 'metadata', 'compatibility',
+        'when_to_use', 'argument-hint', 'arguments', 'disable-model-invocation',
+        'user-invocable', 'disallowed-tools', 'model', 'effort', 'context', 'agent',
+        'background', 'hooks', 'paths', 'shell',
+    }
 
     # Check for unexpected properties (excluding nested keys under metadata)
     unexpected_keys = set(frontmatter.keys()) - ALLOWED_PROPERTIES
