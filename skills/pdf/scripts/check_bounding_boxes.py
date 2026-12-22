@@ -63,3 +63,6 @@ if __name__ == "__main__":
         messages = get_bounding_box_messages(f)
     for msg in messages:
         print(msg)
+    # A "FAILURE:" line means at least one box is invalid; exit non-zero so
+    # automated validation gates (e.g. `check && fill`) can block on it.
+    sys.exit(1 if any(m.startswith("FAILURE:") for m in messages) else 0)
