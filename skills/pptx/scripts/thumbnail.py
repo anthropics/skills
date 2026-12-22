@@ -16,7 +16,10 @@ Examples:
 """
 
 import argparse
+import os
 import posixpath
+import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -39,6 +42,14 @@ GRID_PADDING = 20
 BORDER_WIDTH = 2
 FONT_SIZE_RATIO = 0.10
 LABEL_PADDING_RATIO = 0.4
+
+# Environment variable naming a custom slide-render command, used instead of
+# the default LibreOffice + pdftoppm path. The command is a shell-style
+# command line; "{input}" is replaced with the .pptx path and "{output_dir}"
+# with the directory the command must write one image per slide into.
+# Example: PPTX_RENDER_CMD="onlyoffice --convert {input} --outdir {output_dir}"
+CUSTOM_RENDER_CMD_ENV_VAR = "PPTX_RENDER_CMD"
+RENDER_IMAGE_SUFFIXES = frozenset({".jpg", ".jpeg", ".png"})
 
 
 def main():
@@ -186,6 +197,10 @@ def create_hidden_placeholder(size: tuple[int, int]) -> Image.Image:
 
 
 def convert_to_images(pptx_path: Path, temp_dir: Path) -> list[Path]:
+    custom_command = os.environ.get(CUSTOM_RENDER_CMD_ENV_VAR)
+    if custom_command:
+        return _render_with_custom_command(custom_command, pptx_path, temp_dir)
+
     pdf_path = temp_dir / f"{pptx_path.stem}.pdf"
 
     result = run_soffice(
@@ -213,6 +228,42 @@ def convert_to_images(pptx_path: Path, temp_dir: Path) -> list[Path]:
         raise RuntimeError("Image conversion failed")
 
     return sorted(temp_dir.glob("slide-*.jpg"))
+
+
+def _render_with_custom_command(command: str, pptx_path: Path, temp_dir: Path) -> list[Path]:
+    """Render slides with a user-supplied command instead of LibreOffice.
+
+    The command is taken from the PPTX_RENDER_CMD environment variable. It is
+    a shell-style command line in which "{input}" is replaced with the .pptx
+    path and "{output_dir}" with the directory the command must write one
+    image per slide into. Images are collected in slide (natural filename)
+    order. Raises RuntimeError if the command fails or writes no images.
+    """
+    argv = [
+        arg.replace("{input}", str(pptx_path)).replace("{output_dir}", str(temp_dir))
+        for arg in shlex.split(command)
+    ]
+    result = subprocess.run(argv, capture_output=True, text=True)
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or "").strip()
+        raise RuntimeError(f"Custom render command failed: {detail}" if detail else "Custom render command failed")
+
+    images = sorted(
+        (p for p in temp_dir.iterdir() if p.is_file() and p.suffix.lower() in RENDER_IMAGE_SUFFIXES),
+        key=_natural_sort_key,
+    )
+    if not images:
+        raise RuntimeError(
+            "Custom render command produced no slide images in the output directory; "
+            "it must write one image per slide"
+        )
+
+    return images
+
+
+def _natural_sort_key(path: Path) -> list:
+    """Sort key that orders slide-2.jpg before slide-10.jpg."""
+    return [int(part) if part.isdigit() else part for part in re.split(r"(\d+)", path.name)]
 
 
 def create_grids(

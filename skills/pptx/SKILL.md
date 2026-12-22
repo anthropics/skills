@@ -152,7 +152,7 @@ Choose colors that match your topic — don't default to generic blue. Use these
 
 ### Typography
 
-**Font names you write into the .pptx are rendered by the user's PowerPoint, not by this environment.** Your visual QA renders via LibreOffice, which substitutes fonts it doesn't have — and for some fonts the substitute has different widths, so your QA preview can show text overflow (or fit) that the real deck won't have. To keep your QA trustworthy:
+**Font names you write into the .pptx are rendered by the user's PowerPoint, not by this environment.** Your visual QA renders via LibreOffice, which substitutes fonts it doesn't have — and for some fonts the substitute has different widths, so your QA preview can show text overflow (or fit) that the real deck won't have. (If a closer renderer is available, point `PPTX_RENDER_CMD` at it — see [Converting to Images](#converting-to-images).) To keep your QA trustworthy:
 
 - **Safe fonts** (render true-to-width in QA *and* ship with Office): **Arial, Calibri, Cambria, Times New Roman, Courier New, Bookman Old Style, Century Schoolbook**. Use these for body text and anything where fit matters.
 - **Headers with personality at zero QA risk**: pair a safe-list serif header (Cambria, Bookman Old Style, Century Schoolbook) with a safe-list sans body (Calibri or Arial). You get visual contrast without giving up reliable overflow checks.
@@ -263,6 +263,8 @@ ls -1 "$PWD"/slide-*.jpg
 ```
 
 **Pass the absolute paths printed above directly to the view tool.** The `rm` clears stale images from prior runs. `pdftoppm` zero-pads based on page count: `slide-1.jpg` for decks under 10 pages, `slide-01.jpg` for 10-99, `slide-001.jpg` for 100+.
+
+**A different renderer:** set `PPTX_RENDER_CMD` to a command that takes a `.pptx` and writes one image per slide, and `thumbnail.py` uses it instead of LibreOffice + `pdftoppm`. Use `{input}` for the `.pptx` path and `{output_dir}` for the directory to write the images into, e.g. `PPTX_RENDER_CMD="onlyoffice --convert {input} --outdir {output_dir}"`. When the variable is unset, rendering falls back to LibreOffice. A closer renderer (ONLYOFFICE, PowerPoint) makes QA text-fit checks more trustworthy than the LibreOffice preview — the safe-font limits above can relax when one is in use.
 
 **After fixes, rerun all four commands above** — the PDF must be regenerated from the edited `.pptx` before `pdftoppm` can reflect your changes.
 
