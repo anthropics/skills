@@ -129,7 +129,7 @@ Based on the failures, write a new and improved description that is more likely 
 1. Avoid overfitting
 2. The list might get loooong and it's injected into ALL queries and there might be a lot of skills, so we don't want to blow too much space on any given description.
 
-Concretely, your description should not be more than about 100-200 words, even if that comes at the cost of accuracy. There is a hard limit of 1024 characters — descriptions over that will be truncated, so stay comfortably under it.
+Concretely, your description should not be more than about 100-200 words, even if that comes at the cost of accuracy. There is a hard limit of 1024 characters — descriptions over that will be truncated, so stay comfortably under it. Do not use angle brackets (< or >) anywhere in the description; skill packaging rejects them.
 
 Here are some tips that we've found to work well in writing these descriptions:
 - The skill should be phrased in the imperative -- "Use this skill for" rather than "this skill does"
@@ -160,14 +160,23 @@ Please respond with only the new description text in <new_description> tags, not
     # quotes the too-long version and asks for a shorter rewrite. (The old
     # SDK path did this as a true multi-turn; `claude -p` is one-shot, so we
     # inline the prior output into the new prompt instead.)
-    if len(description) > 1024:
+    def _description_problems(text_val: str) -> list[str]:
+        found = []
+        if len(text_val) > 1024:
+            found.append(f"at {len(text_val)} characters it is over the 1024-character hard limit")
+        if "<" in text_val or ">" in text_val:
+            found.append("it contains angle brackets (< or >), which skill packaging rejects")
+        return found
+
+    problems = _description_problems(description)
+    if problems:
         shorten_prompt = (
             f"{prompt}\n\n"
             f"---\n\n"
-            f"A previous attempt produced this description, which at "
-            f"{len(description)} characters is over the 1024-character hard limit:\n\n"
+            f"A previous attempt produced this description, which is invalid because "
+            f"{' and '.join(problems)}:\n\n"
             f'"{description}"\n\n'
-            f"Rewrite it to be under 1024 characters while keeping the most "
+            f"Rewrite it to be under 1024 characters, with no angle brackets, while keeping the most "
             f"important trigger words and intent coverage. Respond with only "
             f"the new description in <new_description> tags."
         )
@@ -179,6 +188,7 @@ Please respond with only the new description text in <new_description> tags, not
         transcript["rewrite_response"] = shorten_text
         transcript["rewrite_description"] = shortened
         transcript["rewrite_char_count"] = len(shortened)
+        transcript["rewrite_problems"] = _description_problems(shortened)
         description = shortened
 
     transcript["final_description"] = description
