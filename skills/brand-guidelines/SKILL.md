@@ -1,10 +1,9 @@
 ---
-name: brand-guidelines
-description: Applies Anthropic's official brand colors and typography to any sort of artifact that may benefit from having Anthropic's look-and-feel. Use it when brand colors or style guidelines, visual formatting, or company design standards apply.
-license: Complete terms in LICENSE.txt
+name: arigato-brand
+description: Apply Arigato's brand (colours, fonts, tone, words) to any post, document, email or design for Arigato, the Japanese stationery retailer in Thrissur.
 ---
 
-# Anthropic Brand Styling
+# Arigato Brand Styling
 
 ## Overview
 
