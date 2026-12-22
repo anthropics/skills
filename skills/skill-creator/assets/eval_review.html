@@ -66,7 +66,9 @@
 
     function render() {
       const tbody = document.getElementById('eval-body');
-      tbody.innerHTML = '';
+      while (tbody.firstChild) {
+        tbody.removeChild(tbody.firstChild);
+      }
 
       // Sort: should-trigger first, then should-not-trigger
       const sorted = evalItems
