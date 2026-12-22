@@ -16,7 +16,7 @@ Scans a codebase and reports only the bugs it can prove.
 name: Bug hunter
 description: Scans a codebase and reports only the bugs it can prove.
 model:
-  id: claude-opus-5-5
+  id: claude-opus-5-6
   effort: low
 multiagent:
   type: multiagent_20261001

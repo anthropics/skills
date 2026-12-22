@@ -46,7 +46,7 @@ const getWeather = betaZodTool({
 
 // The tool runner handles the agentic loop and returns the final message
 const finalMessage = await client.beta.messages.toolRunner({
-  model: "claude-opus-5-5",
+  model: "claude-opus-5-6",
   max_tokens: 16000,
   tools: [getWeather],
   messages: [{ role: "user", content: "What's the weather in Paris?" }],
@@ -55,7 +55,7 @@ const finalMessage = await client.beta.messages.toolRunner({
 console.log(finalMessage.content);
 ```
 
-Zod is optional - `betaTool()` from `@anthropic-ai/sdk/helpers/beta/json-schema` accepts a raw JSON Schema `inputSchema` plus a `run` function if you don't want a Zod dependency.
+Zod is optional - `betaTool()` from `@anthropic-ai/sdk/helpers/beta/json-schema` accepts a raw JSON Schema `inputSchema` plus a `run` function if you don't want a Zod dependency. If the project uses another Standard Schema library, pass its schema to `betaStandardSchemaTool()` from `@anthropic-ai/sdk/helpers/beta/standard-schema` (wrap a Valibot schema in `toStandardJsonSchema()` from `@valibot/to-json-schema`).
 
 **Key benefits of the tool runner:**
 
@@ -63,6 +63,24 @@ Zod is optional - `betaTool()` from `@anthropic-ai/sdk/helpers/beta/json-schema`
 - Type-safe tool inputs via Zod schemas (or raw JSON Schema via `betaTool()`)
 - Tool schemas are generated automatically from Zod definitions
 - Iteration stops automatically when Claude has no more tool calls
+- If `run` throws, the runner sends Claude the error's message as an `is_error` result
+
+### MCP tools with the tool runner
+
+`mcpTools()` converts an MCP server's tools and their results, so don't write that bridge by hand. The same module converts prompts (`mcpMessages`) and resources (`mcpResourceToContent`).
+
+```typescript
+import { mcpTools, type MCPClientLike } from "@anthropic-ai/sdk/helpers/beta/mcp";
+
+// mcpClient is a connected Client from @modelcontextprotocol/sdk
+const { tools } = await mcpClient.listTools(); // follow nextCursor if the server pages
+const finalMessage = await client.beta.messages.toolRunner({
+  model: "claude-opus-5-6",
+  max_tokens: 16000,
+  tools: mcpTools(tools, mcpClient as MCPClientLike), // the cast is needed to compile
+  messages: [{ role: "user", content: "Use the available tools" }],
+});
+```
 
 ### Server tools with the tool runner
 
@@ -72,7 +90,7 @@ The runner's `tools` array accepts raw server-tool definitions (`web_search_2026
 
 ```typescript
 const runner = client.beta.messages.toolRunner({
-  model: "claude-opus-5-5",
+  model: "claude-opus-5-6",
   max_tokens: 16000,
   tools: [getWeather, { type: "web_search_20260318", name: "web_search", max_uses: 5 }],
   messages: [{ role: "user", content: "Compare this week's forecasts for Paris across two sources" }],
@@ -88,7 +106,7 @@ For human approval, use the manual loop below. If you use the runner, it yields 
 
 ```typescript
 const runner = client.beta.messages.toolRunner({
-  model: "claude-opus-5-5",
+  model: "claude-opus-5-6",
   max_tokens: 16000,
   max_iterations: 10,
   tools: [sendEmail],
@@ -121,6 +139,8 @@ for await (const message of runner) {
 
 For human-in-the-loop approval, custom logging or conditional execution, use the manual loop. If you stay on the runner, put the approval check inside the tool's `run()` function (return a "user declined" result), or deny the call with `pushMessages()` (see Denying a tool call in the runner). For everything else, prefer the tool runner, and drop to a manual loop only when you need control the runner does not expose (e.g., a custom transport, request shapes the SDK cannot build, or avoiding a beta dependency - the runner is beta, and it supports per-token streaming via `stream: true`).
 
+Async tools need a manual loop, because the tool runner doesn't support them. Follow `shared/async-tools.md`, not the loops below.
+
 If you do need a manual loop:
 
 ```typescript
@@ -132,7 +152,7 @@ let messages: Anthropic.MessageParam[] = [{ role: "user", content: userInput }];
 
 while (true) {
   const response = await client.messages.create({
-    model: "claude-opus-5-5",
+    model: "claude-opus-5-6",
     max_tokens: 16000,
     tools: tools,
     messages: messages,
@@ -199,7 +219,7 @@ let jsonRetries = 0;
 
 while (true) {
   const stream = client.messages.stream({
-    model: "claude-opus-5-5",
+    model: "claude-opus-5-6",
     max_tokens: 64000,
     tools,
     messages,
@@ -225,6 +245,10 @@ while (true) {
     continue;
   }
 
+  if (message.stop_reason === "end_turn") break;
+  // A refusal can cut a tool_use off mid-input; never run that turn's tools.
+  if (message.stop_reason === "refusal") break;
+
   // Server-side tool hit iteration limit; append assistant turn and re-send to continue
   if (message.stop_reason === "pause_turn") {
     messages.push({ role: "assistant", content: message.content });
@@ -234,19 +258,19 @@ while (true) {
   const toolUseBlocks = message.content.filter(
     (b): b is Anthropic.ToolUseBlock => b.type === "tool_use",
   );
-
-  // A cut-off tool input usually parses as a valid partial object; check the
-  // stop reason instead of running the tool on truncated input.
-  if (
-    (message.stop_reason === "max_tokens" || message.stop_reason === "model_context_window_exceeded") &&
-    toolUseBlocks.length > 0
-  ) {
-    throw new Error(`tool input truncated (${message.stop_reason}); raise max_tokens or shorten the conversation`);
+  if ((message.stop_reason as string) === "schema_enforcement_failed") {
+    throw new Error("output never matched the schema");
   }
+  if (toolUseBlocks.length === 0) break; // other terminal stop
 
-  // Run tools only on tool_use: any other stop, such as a refusal, can cut a
-  // tool call off. Rarely, a tool_use stop has no tool call.
-  if (message.stop_reason !== "tool_use" || toolUseBlocks.length === 0) break;
+  // A tool input cut off at max_tokens usually parses as a valid partial
+  // object; check the stop reason and retry with a higher max_tokens
+  // instead of running the tool on truncated input.
+  if (message.stop_reason === "max_tokens") {
+    throw new Error("tool input truncated (max_tokens); retry with a higher max_tokens");
+  }
+  // Other early stops can cut a call off too.
+  if (message.stop_reason !== "tool_use") throw new Error(`stopped early: ${message.stop_reason}`);
 
   messages.push({ role: "assistant", content: message.content });
 
@@ -303,18 +327,18 @@ while (true) {
 
 ```typescript
 const response = await client.messages.create({
-  model: "claude-opus-5-5",
+  model: "claude-opus-5-6",
   max_tokens: 16000,
   tools: tools,
   messages: [{ role: "user", content: "What's the weather in Paris?" }],
 });
 
 for (const block of response.content) {
-  if (block.type === "tool_use") {
+  if (block.type === "tool_use" && response.stop_reason === "tool_use") {
     const result = await executeTool(block.name, block.input);
 
     const followup = await client.messages.create({
-      model: "claude-opus-5-5",
+      model: "claude-opus-5-6",
       max_tokens: 16000,
       tools: tools,
       messages: [
@@ -336,16 +360,16 @@ for (const block of response.content) {
 
 ## Tool Choice
 
-`tool_choice` is `{ type: "auto" }` by default. Forcing a call (`{ type: "any" }` or `{ type: "tool", name: ... }`) returns a 400 on Claude Opus 5.5, Claude Sonnet 5.5, Claude Fable 5.2, Claude Mythos 5.2, Claude Fable 5.1, and Claude Mythos 5.1; Claude Opus 5, Claude Sonnet 5, and older models accept it. Steer with the prompt instead, and keep the schema guarantee with `strict: true`:
+`tool_choice` is `{ type: "auto" }` by default. Forcing a call (`{ type: "any" }` or `{ type: "tool", name: ... }`) returns a 400 on Claude Opus 5.6, Claude Sonnet 5.6, Claude Opus 5.5, Claude Sonnet 5.5, Claude Fable 5.2, Claude Mythos 5.2, Claude Fable 5.1, and Claude Mythos 5.1; Claude Opus 5, Claude Sonnet 5, and older models accept it. Steer with the prompt instead, and enforce the schema with `strict: true`:
 
 ```typescript
 const response = await client.messages.create({
-  model: "claude-opus-5-5",
+  model: "claude-opus-5-6",
   max_tokens: 16000,
   tools: tools.map((tool) => ({ ...tool, strict: true })), // schemas must set additionalProperties: false
   messages: [{ role: "user", content: "What's the weather in Paris? Use the get_weather tool." }],
 });
-// auto does not guarantee a call - check for a tool_use block and re-prompt if none came back
+// auto does not guarantee a call - run one only if stop_reason is "tool_use", and re-prompt if none came back
 ```
 
 ---
@@ -359,7 +383,7 @@ Version-suffixed `type` literals; `name` is fixed per interface. Web search and 
 ```typescript
 // Good: let inference work - no annotation
 const response = await client.messages.create({
-  model: "claude-opus-5-5",
+  model: "claude-opus-5-6",
   max_tokens: 16000,
   tools: [
     { type: "text_editor_20250728", name: "str_replace_based_edit_tool" },
@@ -370,7 +394,7 @@ const response = await client.messages.create({
   messages: [{ role: "user", content: "..." }],
 });
 
-// Bad: this is a TS2352 - Tool is the CUSTOM tool variant only
+// Bad: this is a TS2322 - Tool is the CUSTOM tool variant only
 // const tools: Anthropic.Tool[] = [{ type: "text_editor_20250728", ... }]
 ```
 
@@ -399,7 +423,7 @@ import Anthropic from "@anthropic-ai/sdk";
 const client = new Anthropic();
 
 const response = await client.messages.create({
-  model: "claude-opus-5-5",
+  model: "claude-opus-5-6",
   max_tokens: 16000,
   messages: [
     {
@@ -429,6 +453,8 @@ Or use a CWD-relative path if the script runs from a known directory: `readFileS
 
 ### Upload Files for Analysis
 
+`client.files` needs SDK 0.119.0 or later.
+
 ```typescript
 import Anthropic, { toFile } from "@anthropic-ai/sdk";
 import { createReadStream } from "fs";
@@ -436,7 +462,7 @@ import { createReadStream } from "fs";
 const client = new Anthropic();
 
 // 1. Upload a file
-const uploaded = await client.beta.files.upload({
+const uploaded = await client.files.upload({
   file: await toFile(createReadStream("sales_data.csv"), undefined, {
     type: "text/csv",
   }),
@@ -445,7 +471,7 @@ const uploaded = await client.beta.files.upload({
 // 2. Pass to code execution
 const response = await client.messages.create(
   {
-    model: "claude-opus-5-5",
+    model: "claude-opus-5-6",
     max_tokens: 16000,
     messages: [
       {
@@ -482,10 +508,10 @@ for (const block of response.content) {
     if ("content" in result) { // errors have no content
       for (const fileRef of result.content) {
         if (fileRef.file_id) {
-          const metadata = await client.beta.files.retrieveMetadata(
+          const metadata = await client.files.retrieveMetadata(
             fileRef.file_id,
           );
-          const downloadResponse = await client.beta.files.download(fileRef.file_id);
+          const downloadResponse = await client.files.download(fileRef.file_id);
           const fileBytes = Buffer.from(await downloadResponse.arrayBuffer());
           const safeName = path.basename(metadata.filename);
           if (!safeName || safeName === "." || safeName === "..") {
@@ -507,7 +533,7 @@ for (const block of response.content) {
 ```typescript
 // First request: set up environment
 const response1 = await client.messages.create({
-  model: "claude-opus-5-5",
+  model: "claude-opus-5-6",
   max_tokens: 16000,
   messages: [
     {
@@ -524,7 +550,7 @@ const containerId = response1.container!.id;
 
 const response2 = await client.messages.create({
   container: containerId,
-  model: "claude-opus-5-5",
+  model: "claude-opus-5-6",
   max_tokens: 16000,
   messages: [
     {
@@ -544,7 +570,7 @@ const response2 = await client.messages.create({
 
 ```typescript
 const response = await client.messages.create({
-  model: "claude-opus-5-5",
+  model: "claude-opus-5-6",
   max_tokens: 16000,
   messages: [
     {
@@ -558,27 +584,15 @@ const response = await client.messages.create({
 
 ### SDK Memory Helper
 
-Use `betaMemoryTool` with a `MemoryToolHandlers` implementation:
+To keep memories in local files, use `BetaLocalFilesystemMemoryTool`. It implements all six commands and refuses paths outside its directory. Give each user their own directory.
 
 ```typescript
-import {
-  betaMemoryTool,
-  type MemoryToolHandlers,
-} from "@anthropic-ai/sdk/helpers/beta/memory";
+import { betaMemoryTool, BetaLocalFilesystemMemoryTool } from "@anthropic-ai/sdk/tools/memory/node";
 
-const handlers: MemoryToolHandlers = {
-  async view(command) { ... },
-  async create(command) { ... },
-  async str_replace(command) { ... },
-  async insert(command) { ... },
-  async delete(command) { ... },
-  async rename(command) { ... },
-};
-
-const memory = betaMemoryTool(handlers);
+const memory = betaMemoryTool(await BetaLocalFilesystemMemoryTool.init("./memory"));
 
 const runner = client.beta.messages.toolRunner({
-  model: "claude-opus-5-5",
+  model: "claude-opus-5-6",
   max_tokens: 16000,
   tools: [memory],
   messages: [{ role: "user", content: "Remember my preferences" }],
@@ -589,13 +603,13 @@ for await (const message of runner) {
 }
 ```
 
-For full implementation examples, fetch:
-
-- `https://github.com/anthropics/anthropic-sdk-typescript/blob/main/examples/tools-helpers-memory.ts`
+For other storage, such as a database, pass `betaMemoryTool` your own `MemoryToolHandlers` (both in `@anthropic-ai/sdk/helpers/beta/memory`): an object with `view`, `create`, `str_replace`, `insert`, `delete` and `rename` methods.
 
 ---
 
 ## Structured Outputs
+
+`messages.parse()` adapts the schema for the API and returns a typed `parsed_output`, so don't call `JSON.parse` on the reply. Without Zod, set `format` to `jsonSchemaOutputFormat(schema)` from `@anthropic-ai/sdk/helpers/json-schema` (it doesn't validate the reply), or on `client.beta.messages.parse()` to `betaStandardSchemaOutputFormat(schema)` from `@anthropic-ai/sdk/helpers/beta/standard-schema`.
 
 ### JSON Outputs (Zod - Recommended)
 
@@ -615,7 +629,7 @@ const ContactInfoSchema = z.object({
 const client = new Anthropic();
 
 const response = await client.messages.parse({
-  model: "claude-opus-5-5",
+  model: "claude-opus-5-6",
   max_tokens: 16000,
   messages: [
     {
@@ -629,15 +643,18 @@ const response = await client.messages.parse({
   },
 });
 
-// parsed_output is null if parsing failed - assert or guard
+// parse() throws on cut-off JSON; an empty reply leaves parsed_output null
+if (response.stop_reason !== "end_turn") throw new Error(`no usable output: ${response.stop_reason}`);
 console.log(response.parsed_output!.name); // "Jane Doe"
 ```
 
 ### Strict Tool Use
 
+Run the calls only when `stop_reason` is `tool_use` (`shared/tool-use-concepts.md` -> When output doesn't match the schema).
+
 ```typescript
 const response = await client.messages.create({
-  model: "claude-opus-5-5",
+  model: "claude-opus-5-6",
   max_tokens: 16000,
   messages: [
     {
@@ -676,7 +693,7 @@ Enable an Anthropic-managed skill (e.g., `pptx`) via `container.skills` + the `c
 
 ```typescript
 const response = await client.messages.create({
-  model: "claude-opus-5-5",
+  model: "claude-opus-5-6",
   max_tokens: 16000,
   container: {
     skills: [{ type: "anthropic", skill_id: "pptx", version: "latest" }],

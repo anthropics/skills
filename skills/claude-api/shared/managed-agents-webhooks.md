@@ -44,17 +44,18 @@ def webhook():
         return "", 204
     seen_event_ids.add(event.id)
 
-    match event.data.type:
+    data = event.data
+    match data.type:
         case "session.status_idled":
-            session = client.beta.sessions.retrieve(event.data.id)
+            session = client.beta.sessions.retrieve(data.session_id)
             notify_user(session)
         case "vault_credential.refresh_failed":
-            alert_oncall(event.data.id)
+            alert_oncall(data.vault_credential_id)
 
     return "", 204
 ```
 
-Pass the **raw request body** to `unwrap()` - frameworks that re-serialize JSON (Express `.json()`, Flask `.get_json()`) change the bytes and break the MAC. For other languages, look up the `beta.webhooks.unwrap` binding in the SDK repo (`shared/live-sources.md`); don't hand-roll verification.
+Pass the **raw request body** to `unwrap()` - frameworks that re-serialize JSON (Express `.json()`, Flask `.get_json()`) change the bytes and break the MAC. For other languages, look up the `beta.webhooks.unwrap` binding in `{lang}/managed-agents/README.md` or the SDK repo (`shared/live-sources.md`); don't hand-roll verification.
 
 ---
 
@@ -68,13 +69,14 @@ Pass the **raw request body** to `unwrap()` - frameworks that re-serialize JSON 
   "data": {
     "type": "session.status_idled",
     "id": "session_01XYZ...",
+    "session_id": "session_01XYZ...",
     "organization_id": "8a3d2f1e-...",
     "workspace_id": "c7b0e4d9-..."
   }
 }
 ```
 
-Switch on `data.type`, fetch the resource by `data.id`, return any **2xx** to acknowledge. `created_at` is when the *event occurred*, not when the delivery was attempted - the `webhook-timestamp` header is the clock for the attempt (see Delivery behavior).
+Switch on `data.type`, fetch the resource by the ID named for it, such as `data.session_id` (`data.id` is deprecated), return any **2xx** to acknowledge. `created_at` is when the *event occurred*, not when the delivery was attempted - the `webhook-timestamp` header is the clock for the attempt (see Delivery behavior).
 
 The top-level `id` is the same value as the `webhook-id` header, and it is per *event*, not per delivery - every retry carries it unchanged. Dedupe on it.
 
@@ -84,9 +86,9 @@ The top-level `id` is the same value as the `webhook-id` header, and it is per *
 
 | `data.type` | Fires when |
 |---|---|
-| `session.status_scheduled` | Session created and ready to accept events |
 | `session.status_run_started` | Agent execution kicked off (every transition to `running`) |
-| `session.status_idled` | Agent awaiting input (tool approval, custom tool result, or next message) - or paused at its session budget. The webhook payload is thin - list the session's events and check the latest `session.status_idle` event's `stop_reason` (the session object itself has no `stop_reason` field): if it is `budget_reached`, further `user.message` events return a 400 and only a budget change/removal resumes the session (`shared/managed-agents-core.md` § Session budgets) |
+| `session.status_idled` | Agent awaiting input (tool approval, custom tool result, or next message) - or paused at its session budget. The webhook payload is thin - list the session's events and check the latest `session.status_idle` event's `stop_reason` (the session object itself has no `stop_reason` field): if it is `budget_reached`, further `user.message` events return a 400 and only a budget change/removal resumes the session (`shared/managed-agents-core.md` § Session budgets). With async tools, this might not fire for a call that waits on you (`shared/managed-agents-async-tools.md`) |
+| `session.budget_reached` | The session reached its budget and paused. Fires at most once for each budget value |
 | `session.status_rescheduled` | A transient error occurred; the session is retrying automatically |
 | `session.status_terminated` | Session ended - **on completion or on error**, not error-only |
 | `session.thread_created` | Multiagent: coordinator opened a new subagent thread, or the session's advisor is being consulted (`shared/managed-agents-multiagent.md` -> Advisor) |
@@ -113,8 +115,8 @@ The top-level `id` is the same value as the `webhook-id` header, and it is per *
 | `deployment.archived` | Deployment archived - directly, or as a result of agent archival/deletion |
 | `deployment.deleted` | Deployment permanently deleted - no object left to fetch; treat the event itself as final |
 | `deployment_run.started` | A **scheduled** run started. Manual runs do **not** emit `deployment_run.*` events. |
-| `deployment_run.succeeded` | Scheduled run created its session. Same `data.id` (the run ID) as the run's `.started` event - fetch the deployment run for its `session_id`, then subscribe to the session events to follow the work. |
-| `deployment_run.failed` | Scheduled run did not create a session. Same `data.id` as the run's `.started` event - fetch the deployment run for `error.type` / `error.message`. |
+| `deployment_run.succeeded` | Scheduled run created its session. Same `data.deployment_run_id` as the run's `.started` event - fetch the deployment run for its `session_id`, then subscribe to the session events to follow the work. |
+| `deployment_run.failed` | Scheduled run did not create a session. Same `data.deployment_run_id` as the run's `.started` event - fetch the deployment run for `error.type` / `error.message`. |
 | `environment.created` | Environment created |
 | `environment.updated` | Environment updated with at least one changed field. A no-op update emits nothing. |
 | `environment.archived` | Environment archived. Re-archiving an already-archived environment emits nothing. |

@@ -16,7 +16,7 @@ Conducts multi-step web research with source synthesis and citations.
 name: Deep researcher
 description: Conducts multi-step web research with source synthesis and citations.
 model:
-  id: claude-opus-5-5
+  id: claude-opus-5-6
   effort: low
 tools:
   - type: agent_toolset_20260401

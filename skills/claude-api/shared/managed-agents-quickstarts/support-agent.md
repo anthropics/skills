@@ -16,7 +16,7 @@ Answers customer questions from your docs and knowledge base, and escalates when
 name: Support agent
 description: Answers customer questions from your docs and knowledge base, and escalates when needed.
 model:
-  id: claude-opus-5-5
+  id: claude-opus-5-6
   effort: low
 mcp_servers:
   - name: notion

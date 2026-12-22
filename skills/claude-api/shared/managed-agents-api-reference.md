@@ -44,7 +44,7 @@ All resources are under the `beta` namespace. Python and TypeScript share identi
 
 **Agent shorthand:** `agent` on session create accepts three forms - a bare string (`agent="agent_abc123"`, latest version), a pinned reference `{type: "agent", id, version}`, or `{type: "agent_with_overrides", id, version?, model?, system?, tools?, mcp_servers?, skills?}` to override those fields for this session only (see `shared/managed-agents-core.md` -> Override agent configuration for a session).
 
-**Model shorthand:** `model` on agent create accepts either a bare string (`model="claude-opus-5-5"` - uses `standard` speed) or the full config object, which takes `speed`, `effort`, and `inference_geo` alongside `id`: `{id: "claude-opus-5-5", speed: "fast"}`, `{id: "claude-opus-5-5", effort: "high"}`, `{id: "claude-opus-5-5", inference_geo: "us"}`. `effort` accepts a level string (`low`/`medium`/`high`/`xhigh`/`max`) or `{type: "<level>"}`, and in a per-session `model` override it sets the session's effort level (the agent's own `effort` isn't carried over, and a `model` override without `effort` runs at that model's default effort level). `inference_geo` (`"us"` | `"global"`) pins the geography serving the agent's model requests, and is also applied in a per-session `model` override. See `shared/managed-agents-core.md` -> Effort on the agent model / Pinning inference geography. Note: in Managed Agents, `speed: "fast"` works on Claude Opus 5.5 (Claude API and Claude Models on Google Cloud (Anthropic managed)) and Claude Opus 5 (Claude API only); for Messages API requests and other platforms, see SKILL.md -> Fast Mode. Opus 4.7 and Opus 4.8 fast mode have been removed; `speed: "fast"` on either returns an error.
+**Model shorthand:** `model` on agent create accepts either a bare string (`model="claude-opus-5-6"` - uses `standard` speed) or the full config object, which takes `speed`, `effort`, and `inference_geo` alongside `id`: `{id: "claude-opus-5-5", speed: "fast"}`, `{id: "claude-opus-5-6", effort: "high"}`, `{id: "claude-opus-5-6", inference_geo: "us"}`. `effort` accepts a level string (`low`/`medium`/`high`/`xhigh`/`max`) or `{type: "<level>"}`, and in a per-session `model` override it sets the session's effort level (the agent's own `effort` isn't carried over, and a `model` override without `effort` runs at that model's default effort level). `inference_geo` (`"us"` | `"global"`) pins the geography serving the agent's model requests, and is also applied in a per-session `model` override. See `shared/managed-agents-core.md` -> Effort on the agent model / Pinning inference geography. Note: in Managed Agents, `speed: "fast"` works on Claude Opus 5.5 (Claude API and Claude Models on Google Cloud (Anthropic managed)) and Claude Opus 5 (Claude API only); for Messages API requests and other platforms, see SKILL.md -> Fast Mode. Opus 4.7 and Opus 4.8 fast mode have been removed; `speed: "fast"` on either returns an error.
 
 ---
 
@@ -137,7 +137,7 @@ Each trigger attempt (scheduled or manual) writes a `deployment_run` record (`dr
 | Method   | Path                                             | Operation        | Description                              |
 | -------- | ------------------------------------------------ | ---------------- | ---------------------------------------- |
 | `GET`    | `/v1/deployment_runs?deployment_id=...`          | ListDeploymentRuns | List runs for a deployment (paginated; filter failures with `has_error=true`) |
-| `GET`    | `/v1/deployment_runs/{deployment_run_id}`        | GetDeploymentRun   | Retrieve a single run by ID (a `deployment_run.*` webhook event carries this as `data.id`) |
+| `GET`    | `/v1/deployment_runs/{deployment_run_id}`        | GetDeploymentRun   | Retrieve a single run by ID (a `deployment_run.*` webhook event carries this as `data.deployment_run_id`) |
 
 ## Vaults
 
@@ -235,7 +235,7 @@ Immutable per-mutation snapshots (`memver_...`) - the audit and rollback surface
 ```json
 {
   "name": "string (required, 1-256 chars)",
-  "model": "claude-opus-5-5 (required - bare string, or {id, speed?, effort?, inference_geo?} object)",
+  "model": "claude-opus-5-6 (required - bare string, or {id, speed?, effort?, inference_geo?} object)",
   "description": "string (optional, up to 2048 chars)",
   "system": "string (optional, up to 100,000 chars)",
   "tools": [
@@ -285,6 +285,7 @@ Immutable per-mutation snapshots (`memver_...`) - the audit and rollback surface
 {
   "agent": "agent_abc123 (required - string shorthand for latest version, or {type: \"agent\", id, version} object)",
   "environment_id": "env_abc123 (required)",
+  "async_tools": { "type": "enabled" },
   "title": "string (optional)",
   "resources": [
     {
@@ -341,6 +342,7 @@ Immutable per-mutation snapshots (`memver_...`) - the audit and rollback surface
   "name": "Weekly compliance scan",
   "agent": "agent_abc123 (required - same shapes as CreateSession)",
   "environment_id": "env_abc123 (required)",
+  "async_tools": { "type": "enabled" },
   "initial_events": [
     { "type": "user.message", "content": [{ "type": "text", "text": "Run the weekly compliance scan." }] }
   ],
@@ -372,7 +374,7 @@ Immutable per-mutation snapshots (`memver_...`) - the audit and rollback surface
 }
 ```
 
-> `system.message` events (append system-level context for this turn and later ones) use the same envelope with `type: "system.message"` - supported on Claude Fable 5.2, Claude Mythos 5.2, Claude Fable 5.1, Claude Mythos 5.1, Claude Fable 5, Claude Mythos 5, Claude Opus 5.5, Claude Opus 5, Claude Opus 4.8, Claude Sonnet 5.5, and Claude Haiku 5.5 (not Claude Sonnet 5), checked against the agent's *primary* model only; see `shared/managed-agents-events.md` § Adding system context mid-session.
+> `system.message` events (append system-level context for this turn and later ones) use the same envelope with `type: "system.message"` - supported on Claude Fable 5.2, Claude Mythos 5.2, Claude Fable 5.1, Claude Mythos 5.1, Claude Fable 5, Claude Mythos 5, Claude Opus 4.8 and later, Claude Sonnet 5.5 and later, and Claude Haiku 5.5 (not Claude Sonnet 5), checked against the agent's *primary* model only; see `shared/managed-agents-events.md` § Adding system context mid-session.
 
 ### Define Outcome Event
 
@@ -447,7 +449,7 @@ Most Managed Agents list endpoints use the `page` / `next_page` cursor scheme:
 
 Every SDK exposes an auto-paginating iterator that follows `next_page`. In Python and TypeScript, iterate the list result directly; the other SDKs expose the iterator via a separate method (iterating the plain list result returns one page). SDK auto-pagination is **forward-only** - to go back a page, read `prev_page` from the response and pass it back as the `page` parameter yourself.
 
-> Warning: Some endpoints use a **different** cursor scheme: Message Batches, Files, Models, and several Admin API endpoints take `after_id`/`before_id` and return `has_more`/`first_id`/`last_id` instead of `page`/`next_page`. Some `page`-scheme endpoints (e.g. `GET /v1/skills`) also return a `has_more` boolean alongside `next_page`. Check the endpoint's reference page for its exact pagination fields.
+> Warning: Some endpoints use a **different** cursor scheme: Message Batches, Models, and several Admin API endpoints take `after_id`/`before_id` and return `has_more`/`first_id`/`last_id` instead of `page`/`next_page`. Some `page`-scheme endpoints also return a `has_more` boolean alongside `next_page`. Check the endpoint's reference page for its exact pagination fields.
 
 ---
 

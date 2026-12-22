@@ -41,7 +41,7 @@ $quietClient = new Client(openTelemetry: false);
 $message = $client->messages->create(
     maxTokens: 1024,
     messages: [['role' => 'user', 'content' => 'Hello, Claude']],
-    model: 'claude-opus-5-5',
+    model: 'claude-opus-5-6',
     requestOptions: ['openTelemetry' => ['conversationId' => 'conv_42']],
 );
 ```

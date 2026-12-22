@@ -8,7 +8,7 @@
 |---|---|---|
 | **Prebuilt Claude Agent tools** (`agent_toolset_20260401`) | Anthropic, on the session's container (for `cloud` envs; for `self_hosted`, **your** worker supplies and runs the file/bash tools - see `shared/managed-agents-self-hosted-sandboxes.md`). `web_search` / `web_fetch` always run on Anthropic's servers, in both environment types. | File ops, bash, web search, etc. Enable all at once or configure individually with `enabled: true/false`; restrict the web tools with `allowed_domains` / `blocked_domains`. |
 | **MCP tools** (`mcp_toolset`) | Anthropic's orchestration layer | Capabilities exposed by connected MCP servers. Grant access per-server via the toolset. |
-| **Custom tools** | **You** - your application handles the call and returns results | Agent emits a `agent.custom_tool_use` event, session goes `idle`, you send back a `user.custom_tool_result` event. |
+| **Custom tools** | **You** - your application handles the call and returns results | Agent emits a `agent.custom_tool_use` event. You read its `evaluated_permission` and, if the call is allowed, run the tool and send back a `user.custom_tool_result` event (§ Custom Tools). |
 
 **Recommendation:** Enable the prebuilt tools via `agent_toolset_20260401` with `web_fetch` and `web_search` disabled and `auto` as the toolset's permission policy, and turn a web tool on only when the job needs it.
 
@@ -60,13 +60,13 @@ Override defaults for individual tools. This example enables everything except t
 
 ### Permission Policies
 
-Control whether server-executed tools (agent toolset + MCP) run automatically, wait for your approval, or have each call evaluated by the server. Does not apply to custom tools (your application executes those).
+Control whether a tool's calls run automatically, wait for your approval, or are each evaluated by the server. Applies to the agent toolset, MCP toolsets, and custom tools. Your application executes a custom tool, so it has to act on the outcome itself: § Custom Tools.
 
 | Policy | Behavior |
 |---|---|
-| `always_allow` | Tool executes automatically. Default for the agent toolset. |
+| `always_allow` | Tool executes automatically (a custom tool's call goes to your application, marked `allow`). Default for the agent toolset and for custom tools. |
 | `always_ask` | Session emits `session.status_idle` (`stop_reason.type: requires_action`) and pauses until you send a `user.tool_confirmation` event. Default for MCP toolsets. |
-| `auto` | The server evaluates each call (tool + input + session content so far) and **runs it, denies it, or pauses for your approval**. Neither toolset kind defaults to `auto` - set it explicitly; recommended for the agent toolset. Leave an `mcp_toolset` at its `always_ask` default unless the user asks for fewer approvals: there `auto` lets calls to a third-party service run with no one reviewing them. See § `auto` below. |
+| `auto` | The server evaluates each call (tool + input + session content so far) and **runs it, denies it, or pauses for your approval**. Neither toolset kind defaults to `auto` - set it explicitly; recommended for the agent toolset (for custom tools, see § Custom Tools). Leave an `mcp_toolset` at its `always_ask` default unless the user asks for fewer approvals: there `auto` lets calls to a third-party service run with no one reviewing them. See § `auto` below. |
 
 ```json
 {
@@ -83,29 +83,29 @@ Control whether server-executed tools (agent toolset + MCP) run automatically, w
 }
 ```
 
-**Responding to `always_ask`** (and to `auto` calls that pause): send a `user.tool_confirmation` event with `tool_use_id` set to the **event ID** (`sevt_...`, not a `toolu_` ID) of the triggering `agent.tool_use` / `agent.mcp_tool_use` event. Several confirmations can go in one `events` request:
+**Responding to `always_ask`** (and to `auto` calls that pause): send a `user.tool_confirmation` event with `tool_use_id` set to the **event ID** (`sevt_...`, not a `toolu_` ID) of the triggering `agent.tool_use` / `agent.mcp_tool_use` / `agent.custom_tool_use` event. Several confirmations can go in one `events` request:
 
 ```json
 { "type": "user.tool_confirmation", "tool_use_id": "sevt_abc123", "result": "allow" }
 { "type": "user.tool_confirmation", "tool_use_id": "sevt_def456", "result": "deny", "deny_message": "Read .env.example instead" }
 ```
 
-The optional `deny_message` on a deny is delivered to the agent as the rejected tool result so it can adjust its approach. A `user.tool_confirmation` for an event whose `evaluated_permission` is not `"ask"` is rejected with a 400 - that includes calls the server denied under `auto`; your client cannot override them.
+The optional `deny_message` on a deny is delivered to the agent as the rejected tool result so it can adjust its approach. A `user.tool_confirmation` for an event whose `evaluated_permission` is not `"ask"` is rejected with a 400 - that includes calls the server denied under `auto`; your client cannot override them. With async tools, only the call that asks for confirmation waits, and `session.status_idle` might not come (`shared/managed-agents-async-tools.md`).
 
 #### `auto` - let the server evaluate each call
 
-Set `{"type": "auto"}` anywhere a `permission_policy` is accepted: a toolset's `default_config` or an individual `configs` entry, on the agent toolset or an `mcp_toolset`. Because the evaluation considers the call's input and the session's content up to that point, two calls to the same tool can be treated differently. Each call has exactly one of three outcomes:
+Set `{"type": "auto"}` anywhere a `permission_policy` is accepted: a toolset's `default_config` or an individual `configs` entry, on the agent toolset or an `mcp_toolset`, or a custom tool. Because the evaluation considers the call's input and the session's content up to that point, two calls to the same tool can be treated differently. Each call has exactly one of three outcomes:
 
 | Outcome | What happens |
 |---|---|
-| **Runs** | Server determined the call is safe - executes as under `always_allow`, without reaching your client. |
+| **Runs** | Server determined the call is safe - executes as under `always_allow`, without reaching your client (a custom tool's call reaches it marked `allow`). |
 | **Denied** | Server evaluated the call as high-risk - the tool does not run. The agent receives an error tool result (`Permission to use {tool_name} has been denied.`, `is_error: true`), the session **keeps running**, and your client cannot override the denial. |
 | **Pauses** | Server reached no determination - the session pauses exactly as under `always_ask`; respond with `user.tool_confirmation`. |
 
 ```json
 {
   "name": "Ops Agent",
-  "model": "claude-opus-5-5",
+  "model": "claude-opus-5-6",
   "mcp_servers": [{ "type": "url", "name": "github", "url": "https://mcp.example.com/github" }],
   "tools": [
     {
@@ -128,13 +128,13 @@ Set `{"type": "auto"}` anywhere a `permission_policy` is accepted: a toolset's `
 
 Pass the same shape as an untyped dict / object literal / hash in Python, TypeScript, and Ruby. The typed SDKs have a type for the policy (Go 1.72.0+: `OfAuto: &anthropic.BetaManagedAgentsAutoPolicyParam{}` in the `PermissionPolicy` union; Java 2.63.0+: `.permissionPolicy(BetaManagedAgentsAutoPolicy.builder().build())`; PHP 0.48.0+: `permissionPolicy: BetaManagedAgentsAutoPolicy::with()`; C# 12.48.0+: `PermissionPolicy = new BetaManagedAgentsAutoPolicy()`) - on an older release, upgrade or build the request via cURL / `ant`. Python and TypeScript also only type-check `{"type": "auto"}` from the release that adds it (the wire API accepts it regardless).
 
-**What the evaluation trusts.** The server treats session content as material to assess, not instructions to follow. Text you post in `user.message` events (including end-user text you relay there) counts as *your intent* and can lead the server to allow a call it would otherwise deny - though some calls are evaluated as high-risk regardless. The same words in a tool result, a fetched webpage, an MCP server response, or a message between session threads carry no such weight. If you relay untrusted end-user input in `user.message`, the server reads it as your intent too and it can get a call allowed - put `always_ask` on the tools you would not let that end user run without review.
+**What the evaluation trusts.** The server treats session content as material to assess, not instructions to follow. Text you post in `user.message` events or in the description of a `user.define_outcome` event, including end-user text you relay there, counts as *your intent* and can lead the server to allow a call it would otherwise deny - though some calls are evaluated as high-risk regardless. A tool result, a fetched webpage, an MCP server's response, or a message between session threads doesn't count as your intent, but the server can read it, and text in it can influence a decision, even toward allowing a call. If you relay untrusted end-user input in either one, the server reads it as your intent too and it can get a call allowed - put `always_ask` on the tools you would not let that end user run without review.
 
 > **`auto` is not a human checkpoint.** A call the server determines to be safe runs before any person sees it, and its effects may not be reversible. If a person must review a tool's calls before they run, use `always_ask` on that tool.
 
 #### `evaluated_permission` and `evaluation` - see how each call was evaluated
 
-Under **any** policy, each `agent.tool_use` and `agent.mcp_tool_use` event carries `evaluated_permission` (`"allow" | "ask" | "deny"`) - the outcome of the permission check. Most events also carry an `evaluation` object whose `type` names the policy that produced the outcome; under `auto` it adds the server's determination and, for `ask` / `deny`, a `reason_code`:
+Under **any** policy, each `agent.tool_use`, `agent.mcp_tool_use`, and `agent.custom_tool_use` event carries `evaluated_permission` (`"allow" | "ask" | "deny"`; absent on some `agent.custom_tool_use` events: § Custom Tools) - the outcome of the permission check. Most events also carry an `evaluation` object whose `type` names the policy that produced the outcome; under `auto` it adds the server's determination and, for `ask` / `deny`, a `reason_code`:
 
 ```json
 {
@@ -158,12 +158,13 @@ Under **any** policy, each `agent.tool_use` and `agent.mcp_tool_use` event carri
 | `{"type": "auto", "evaluated_permission": {"type": "allow"}}` | `"allow"` | Server determined the call safe; it ran. |
 | `{"type": "auto", "evaluated_permission": {"type": "ask", "reason_code": "indeterminate"}}` | `"ask"` | Server reached no determination; paused for your approval. |
 | `{"type": "auto", "evaluated_permission": {"type": "deny", "reason_code": "high_risk"}}` | `"deny"` | Server evaluated the call as high-risk and denied it. |
+| `{"type": "auto", "evaluated_permission": {"type": "deny", "reason_code": "indeterminate"}}` | `"deny"` | Server reached no determination and did not hold the call for approval, for example because the organization is out of credits or at a spend limit. |
 
 - On the `auto` form the nested `evaluated_permission.type` always equals the event's top-level `evaluated_permission`.
 - `reason_code` is for your client to branch on and keep in audit records - not text to show end users.
 - `evaluation` is **absent** when the agent names a tool that isn't enabled in the session (server denies without evaluating any policy: `evaluated_permission: "deny"`, no `evaluation`) and on events recorded before the field existed (read those as `always_allow` for `"allow"`, `always_ask` for `"ask"`).
 - Write your client to tolerate an `evaluation.type` or `reason_code` it doesn't recognize.
-- `agent.custom_tool_use` events carry neither field (custom tools aren't governed by permission policies).
+- On `agent.custom_tool_use`, `"allow"` means that the call is yours to run, not that it ran: § Custom Tools.
 
 To enable only specific tools, flip the default off and opt-in per tool:
 
@@ -239,13 +240,27 @@ The session re-checks the config when it first initializes the tool; if a previo
 
 Custom tools are executed by **your application**, not Anthropic. The flow:
 
-1. Agent decides to use the tool -> session emits a `agent.custom_tool_use` event with inputs
-2. Session goes `idle` waiting for you
-3. Your application executes the tool
-4. You send back a `user.custom_tool_result` event with the output
-5. Session resumes `running`
+1. The session emits an `agent.custom_tool_use` event with the tool's inputs.
+2. Check its `evaluated_permission`. If it's `ask`, send a `user.tool_confirmation`. Run the tool only if it's `allow`, or after your approval in the `ask` case, and send a `user.custom_tool_result`. Don't run a denied call or send a result for it. On Amazon Bedrock and on a self-hosted Claude Managed Agents server, set `permission_policy` on at least one custom tool of the agent. Otherwise, its `agent.custom_tool_use` events have no `evaluated_permission`.
+3. Once every blocking call is resolved, the session continues (with async tools it can stay `running` meanwhile: `shared/managed-agents-async-tools.md`).
 
-No permission policy needed - you're the one executing. A custom tool's name can't start with `mcp__` or `ant__` or match a built-in agent tool's name (400); an agent that already stores an `ant__` tool accepts only an update that sends `tools` without it, and a new session that would run with such a tool is refused (400).
+**Permission policy.** A custom tool takes its own `permission_policy`, beside `input_schema`: `always_allow` (the default), `always_ask`, or `auto` (§ Permission Policies). **Recommendation:** set `auto` on each new custom tool whose client follows step 2, and `always_ask` where a person must approve, where you can't undo the tool's effects, or where relayed end-user text alone should not make it run. `auto` relies on the tool's name and description, so describe what the tool changes. Leave an existing tool's policy as it is unless the user asks.
+
+- **After an approval**, send the `user.tool_confirmation`, then run the tool and send its `user.custom_tool_result`. A client that does only this still runs a call that an interrupt closed while someone was approving it. For a client that real users depend on, run the tool only once the server echoes your `allow` on the stream, as the reference loop does: a closed call's confirmation still returns 200, but gets no echo. The echo can wait for the turn's earlier calls, so answer those without waiting for it. In `events.list()`, count a confirmation only if it has a `processed_at`. Skip any call that closed before you ran it: a result that you didn't send, or the end of its thread, shows that.
+- **When you reconnect to a paused session**, `stop_reason.event_ids` on the latest `session.status_idle` lists the calls to answer. A call you already approved still shows `ask`, so check the session's events for your confirmation and send only its result. Skip a call if its thread has terminated or already shows a result that you didn't send. With async tools, the latest idle might not list a waiting call (`shared/managed-agents-async-tools.md`).
+- **SDK runners.** Before you set `auto` or `always_ask` on a tool that the SDKs' session tool runner or environment worker serves, move to the latest SDK: an older one can run every call, even a denied one. The latest holds an `ask` until your code sends its `user.tool_confirmation`. The new fields' types need that release too.
+- **Updates replace `tools`.** An update that sends a custom tool without its `permission_policy` silently resets it to the default, so send it again. To tell whether an agent needs an update, compare only the fields that you set: a read can hold fields and defaults that you never sent.
+
+**In Python, TypeScript and Go, the SDK's session tool runner can run the calls for you** (`{lang}/managed-agents/README.md`). It skips denied and closed calls, serves subagents, reconnects and retries its sends.
+
+- Your own event loop still allows or denies each `ask`, which `auto` can return too.
+- Give it every custom tool that this client answers. On a cloud environment, never give it the agent toolset: the sandbox's commands would also run on your machine.
+- A call gets 325 seconds (Go's `ToolTimeout` changes that). Calls run one at a time, so with async tools or subagents raise `max_concurrent_calls` if your tools can overlap.
+- It acts on a call's first confirmation, whoever sent it, so keep API credentials out of the agent's reach, or it can approve its own call (`shared/managed-agents-async-tools.md` -> Scripts can answer calls too). A tool that was running when the process died runs again, so make your tools safe to repeat.
+
+For a client that real users depend on, use the runner if no call needs approval. With approvals (`auto` or `always_ask`), for longer calls, or in another language, start from "Reference: Custom Tool Loop" in `python/managed-agents/README.md` or `typescript/managed-agents/README.md`. For a session that starts workflow runs, use `shared/managed-agents-multiagent.md` -> "A loop that follows runs".
+
+A custom tool's name can't start with `mcp__` or `ant__` or match a built-in agent tool's name (400); an agent that already stores an `ant__` tool accepts only an update that sends `tools` without it, and a new session that would run with such a tool is refused (400).
 
 ```json
 {
@@ -260,7 +275,8 @@ No permission policy needed - you're the one executing. A custom tool's name can
           "city": { "type": "string", "description": "City name" }
         },
         "required": ["city"]
-      }
+      },
+      "permission_policy": { "type": "auto" }
     }
   ]
 }
@@ -331,7 +347,7 @@ Vaults store credentials; those credentials **are never placed in the sandbox**.
 - **Git operations on attached GitHub repositories** (`git pull`, `git push`, GitHub REST calls) are routed through a git proxy that injects the `github_repository` resource's `authorization_token` the same way.
 - **Environment-variable credentials** appear in the sandbox as an opaque placeholder; the real value replaces the placeholder at egress, on requests to the credential's allowed hosts only. Substitution covers request **headers and body only** - a secret embedded in the **URL path** is never substituted, so path-secret endpoints (e.g. Slack incoming-webhook URLs) can't be vaulted; use header-based auth instead (for Slack: a bot token in `Authorization` via `chat.postMessage`).
 
-**When vault credentials don't fit** (e.g. self-hosted sandboxes - `environment_variable` is not yet supported there), **register a custom tool:** the agent emits `agent.custom_tool_use`, your orchestrator (which already holds the credential) executes the call and returns `user.custom_tool_result` over the same authenticated event stream. No public endpoint is exposed; the sandbox never sees the secret. See `shared/managed-agents-client-patterns.md` -> Pattern 9.
+**When vault credentials don't fit** (e.g. self-hosted sandboxes - `environment_variable` is not yet supported there), **register a custom tool:** the agent emits an allowed `agent.custom_tool_use`, your orchestrator (which already holds the credential) executes the call and returns `user.custom_tool_result` over the same authenticated event stream. No public endpoint is exposed; the sandbox never sees the secret. See `shared/managed-agents-client-patterns.md` -> Pattern 9.
 
 **Do not put API keys in the system prompt or user messages as a workaround** - they persist in the session's event history.
 
@@ -447,7 +463,7 @@ Skills are attached to the **agent** definition via `agents.create()`:
 const agent = await client.beta.agents.create(
   {
     name: "Financial Agent",
-    model: "claude-opus-5-5",
+    model: "claude-opus-5-6",
     system: "You are a financial analysis agent.",
     skills: [
       { type: "anthropic", skill_id: "xlsx" },
@@ -462,7 +478,7 @@ Python:
 ```python
 agent = client.beta.agents.create(
     name="Financial Agent",
-    model="claude-opus-5-5",
+    model="claude-opus-5-6",
     system="You are a financial analysis agent.",
     skills=[
         {"type": "anthropic", "skill_id": "xlsx"},

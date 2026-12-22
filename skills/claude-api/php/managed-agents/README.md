@@ -7,7 +7,7 @@
 ## Installation
 
 ```bash
-composer require "anthropic-ai/sdk" "guzzlehttp/guzzle:^7"
+composer require "anthropic-ai/sdk" "guzzlehttp/guzzle"
 ```
 
 The examples on this page need PHP SDK 1.0.0+; earlier versions require a `type:` argument on most `::with()` calls.
@@ -17,10 +17,12 @@ The examples on this page need PHP SDK 1.0.0+; earlier versions require a `type:
 ```php
 use Anthropic\Client;
 
-// Default (uses ANTHROPIC_API_KEY env var)
+// Default - resolves credentials from the environment:
+// ANTHROPIC_API_KEY, or ANTHROPIC_AUTH_TOKEN, or an `ant auth login` profile.
+// Prefer this for local dev; don't hardcode a key.
 $client = new Client();
 
-// Explicit API key
+// Explicit API key (only when you must inject a specific key)
 $client = new Client(apiKey: 'your-api-key');
 ```
 
@@ -56,7 +58,7 @@ use Anthropic\Beta\Agents\BetaManagedAgentsWebSearchToolConfigParams;
 // 1. Create the agent (reusable, versioned)
 $agent = $client->beta->agents->create(
     name: 'Coding Assistant',
-    model: 'claude-opus-5-5',
+    model: 'claude-opus-5-6',
     system: 'You are a helpful coding assistant.',
     tools: [
         BetaManagedAgentsAgentToolset20260401Params::with(
@@ -75,10 +77,11 @@ $agent = $client->beta->agents->create(
 $session = $client->beta->sessions->create(
     agent: ['type' => 'agent', 'id' => $agent->id, 'version' => $agent->version],
     environmentID: $environment->id,
+    asyncTools: ['type' => 'enabled'],
     title: 'Quickstart session',
 );
 echo "Session ID: {$session->id}\n";
-echo "Trace: https://platform.claude.com/workspaces/default/sessions/{$session->id}\n"; // swap 'default' for your workspace ID if the API key is not in the Default workspace
+echo "Trace: https://platform.claude.com/workspaces/default/agents/sessions/{$session->id}\n"; // swap 'default' for your workspace ID if the API key is not in the Default workspace
 ```
 
 ### Updating an Agent
@@ -174,7 +177,7 @@ foreach ($stream as $event) {
     if ($event->type === 'session.status_idle' && $event->stopReason->type !== 'requires_action') {
         break;
     }
-    if ($event->type === 'session.error') {
+    if ($event->type === 'session.status_terminated') {
         break;
     }
 }
@@ -183,7 +186,7 @@ $stream->close();
 
 ### Reconnecting and Tailing
 
-When reconnecting mid-session, list past events first to dedupe, then tail live events. Answer paused calls as in the loop above, including an `ask` in the history that no `user.tool_confirmation` follows.
+When reconnecting mid-session, list past events first to dedupe, then tail live events. Answer paused calls as in the loop above, including an `ask` in the history that has no confirmation and no result.
 
 ```php
 $stream = $client->beta->sessions->events->streamStream(
@@ -210,7 +213,7 @@ foreach ($stream as $event) {
         ),
         default => null,
     };
-    // requires_action: answer the paused call as under Stream Events, then keep streaming
+    // requires_action: keep streaming; answer each call at its own event, as under Stream Events
     if ($event->type === 'session.status_idle' && $event->stopReason->type !== 'requires_action') {
         break;
     }
@@ -222,7 +225,21 @@ $stream->close();
 
 ## Provide Custom Tool Result
 
-> Note: The PHP managed-agents bindings for `user.custom_tool_result` are not yet documented in this skill or in the apps source examples. Refer to `shared/managed-agents-events.md` for the wire format and the `anthropic-ai/sdk` PHP repository for the corresponding params.
+Check the event's `evaluated_permission` first: confirm an `ask` before running the tool, and never run or answer a `deny` (`shared/managed-agents-tools.md` -> Custom Tools).
+
+```php
+// $event is the agent.custom_tool_use event
+$client->beta->sessions->events->send(
+    $session->id,
+    events: [
+        [
+            'type' => 'user.custom_tool_result',
+            'customToolUseID' => $event->id,
+            'content' => [['type' => 'text', 'text' => 'All 42 tests passed.']],
+        ],
+    ],
+);
+```
 
 ---
 
@@ -238,31 +255,21 @@ foreach ($client->beta->sessions->events->list($session->id)->pagingEachItem() a
 
 ## Upload a File
 
-> Note: **PHP file upload:** The PHP SDK's beta managed-agents file upload binding is not shown in the apps source examples; the canonical PHP example uses raw cURL against `POST /v1/files`. If your codebase prefers the SDK, fetch the `anthropic-ai/sdk` PHP repository for the latest binding before writing code.
-
 ```php
 use Anthropic\Beta\Sessions\BetaManagedAgentsFileResourceParams;
+use Anthropic\Core\FileParam;
 
-// Raw cURL upload (canonical example from the apps source)
 $csvPath = 'data.csv';
-$ch = curl_init('https://api.anthropic.com/v1/files');
-curl_setopt_array($ch, [
-    CURLOPT_RETURNTRANSFER => true,
-    CURLOPT_POST => true,
-    CURLOPT_HTTPHEADER => [
-        'x-api-key: ' . getenv('ANTHROPIC_API_KEY'),
-        'anthropic-version: 2026-10-21',
-        'anthropic-beta: files-api-2025-04-14',
-    ],
-    CURLOPT_POSTFIELDS => ['file' => new CURLFile($csvPath, 'text/csv', 'data.csv')],
-]);
-$file = json_decode(curl_exec($ch));
+$file = $client->files->upload(
+    file: FileParam::fromResource(fopen($csvPath, 'r'), contentType: 'text/csv'),
+);
 echo "File ID: {$file->id}\n";
 
 // Mount in a session
 $session = $client->beta->sessions->create(
     agent: $agent->id,
     environmentID: $environment->id,
+    asyncTools: ['type' => 'enabled'],
     resources: [
         BetaManagedAgentsFileResourceParams::with(
             fileID: $file->id,
@@ -286,6 +293,7 @@ echo "{$resource->id}\n"; // "sesrsc_01ABC..."
 // List resources on the session
 $listed = $client->beta->sessions->resources->list($session->id);
 foreach ($listed->data as $entry) {
+    if ($entry->type === 'memory_store') continue; // has no id
     echo "{$entry->id} {$entry->type}\n";
 }
 
@@ -329,6 +337,12 @@ $client->beta->sessions->delete($session->id);
 
 ---
 
+## Verify a Webhook
+
+`$client->beta->webhooks->unwrap(file_get_contents('php://input'), getallheaders())` checks the signature against `ANTHROPIC_WEBHOOK_SIGNING_KEY` and returns the typed event, or throws `Anthropic\Core\Exceptions\WebhookException`. See `shared/managed-agents-webhooks.md`.
+
+---
+
 ## MCP Server Integration
 
 ```php
@@ -344,7 +358,7 @@ use Anthropic\Beta\Sessions\BetaManagedAgentsAgentParams;
 // Agent declares MCP server (no auth here - auth goes in a vault)
 $agent = $client->beta->agents->create(
     name: 'GitHub Assistant',
-    model: 'claude-opus-5-5',
+    model: 'claude-opus-5-6',
     mcpServers: [
         BetaManagedAgentsURLMCPServerParams::with(
             name: 'github',
@@ -374,6 +388,7 @@ $session = $client->beta->sessions->create(
         version: $agent->version,
     ),
     environmentID: $environment->id,
+    asyncTools: ['type' => 'enabled'],
     vaultIDs: [$vault->id],
 );
 ```
@@ -440,6 +455,7 @@ Mount a GitHub repository as a session resource (a vault holds the GitHub MCP cr
 $session = $client->beta->sessions->create(
     agent: $agent->id,
     environmentID: $environment->id,
+    asyncTools: ['type' => 'enabled'],
     vaultIDs: [$vault->id],
     resources: [
         [

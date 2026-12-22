@@ -43,7 +43,7 @@ def get_weather(location: str, unit: str = "celsius") -> str:
 
 # The tool runner handles the agentic loop automatically
 runner = client.beta.messages.tool_runner(
-    model="claude-opus-5-5",
+    model="claude-opus-5-6",
     max_tokens=16000,
     tools=[get_weather],
     messages=[{"role": "user", "content": "What's the weather in Paris?"}],
@@ -54,7 +54,7 @@ for message in runner:
     print(message)
 ```
 
-For async usage, use `@beta_async_tool` with `async def` functions.
+For async usage, use `@beta_async_tool` with `async def` functions. That is Python's `asyncio`, not the API's async tools (`shared/async-tools.md`), which the tool runner doesn't support.
 
 **In the runner, approval gates go inside the tool.** For human approval, use the manual loop below instead. `runner.append_messages()` and `runner.set_messages_params()` change what is sent next, but the runner still calls the function, so neither stops a call. Leaving the loop with `break` stops it, but the call stays pending: iterating again or `until_done()` runs it, so call `runner.close()` before you leave (`await` it on the async runner; `anthropic` 1.14.0 and later). Check first in the function itself:
 
@@ -76,6 +76,8 @@ Calling `generate_tool_call_response()` and then `append_messages()` with its re
 - Type-safe tool inputs via decorators
 - Tool schemas are generated automatically from function signatures
 - Iteration stops automatically when Claude has no more tool calls
+
+To change tools mid-run, call `runner.add_tools(fn)` or `runner.remove_tools(fn)`, and the runner writes the `tool_addition` and `tool_removal` blocks. Create it with `betas=["inline-tools-2026-09-15"]` (models and platforms: `shared/tool-use-concepts.md`).
 
 ### Server tools with the tool runner
 
@@ -108,7 +110,7 @@ async with stdio_client(StdioServerParameters(command="mcp-server")) as (read, w
         tools_result = await mcp_client.list_tools()
         # tool_runner is sync - returns the runner, not a coroutine
         runner = client.beta.messages.tool_runner(
-            model="claude-opus-5-5",
+            model="claude-opus-5-6",
             max_tokens=16000,
             messages=[{"role": "user", "content": "Use the available tools"}],
             tools=[async_mcp_tool(t, mcp_client) for t in tools_result.tools],
@@ -117,7 +119,7 @@ async with stdio_client(StdioServerParameters(command="mcp-server")) as (read, w
             print(message)
 ```
 
-For sync usage, use `mcp_tool` instead of `async_mcp_tool`.
+With the sync client, use `mcp_tool` instead of `async_mcp_tool`, and run the runner with `await anyio.to_thread.run_sync(runner.until_done)`. Outside an AnyIO worker thread, every tool call returns an error to Claude.
 
 ### MCP Prompts
 
@@ -126,7 +128,7 @@ from anthropic.lib.tools.mcp import mcp_message
 
 prompt = await mcp_client.get_prompt(name="my-prompt")
 response = await client.beta.messages.create(
-    model="claude-opus-5-5",
+    model="claude-opus-5-6",
     max_tokens=16000,
     messages=[mcp_message(m) for m in prompt.messages],
 )
@@ -139,7 +141,7 @@ from anthropic.lib.tools.mcp import mcp_resource_to_content
 
 resource = await mcp_client.read_resource(uri="file:///path/to/doc.txt")
 response = await client.beta.messages.create(
-    model="claude-opus-5-5",
+    model="claude-opus-5-6",
     max_tokens=16000,
     messages=[{
         "role": "user",
@@ -153,11 +155,13 @@ response = await client.beta.messages.create(
 
 ### Upload MCP Resources as Files
 
+`client.files` needs SDK 0.124.0 or later.
+
 ```python
 from anthropic.lib.tools.mcp import mcp_resource_to_file
 
 resource = await mcp_client.read_resource(uri="file:///path/to/data.json")
-uploaded = await client.beta.files.upload(file=mcp_resource_to_file(resource))
+uploaded = await client.files.upload(file=mcp_resource_to_file(resource))
 ```
 
 Conversion functions raise `UnsupportedMCPValueError` if an MCP value cannot be converted (e.g., unsupported content types like audio, unsupported MIME types).
@@ -167,6 +171,10 @@ Conversion functions raise `UnsupportedMCPValueError` if an MCP value cannot be 
 ## Manual Agentic Loop
 
 For human-in-the-loop approval, custom logging or conditional execution, use the manual loop. If you stay on the runner, put the approval check inside the tool function and return a "user declined" result (see "In the runner, approval gates go inside the tool" above). For everything else, prefer the tool runner, and drop to a manual loop only when you need control the runner does not expose (e.g., a custom transport, request shapes the SDK cannot build, or avoiding a beta dependency - the runner is beta).
+
+Async tools need a manual loop, because the tool runner doesn't support them. Start from the loop in `shared/async-tools.md`, not the one below.
+
+`@beta_tool` works in a manual loop too, so you needn't write schemas or input checks by hand. Pass the decorated functions as `tools` to `client.beta.messages.create()` (`anthropic` 1.5.0 and later), and run one with `get_weather.call(block.input)`, which raises `ValueError` on invalid input.
 
 If you do need a manual loop:
 
@@ -180,7 +188,7 @@ messages = [{"role": "user", "content": user_input}]
 # Agentic loop: keep going until Claude stops calling tools
 while True:
     response = client.messages.create(
-        model="claude-opus-5-5",
+        model="claude-opus-5-6",
         max_tokens=16000,
         tools=tools,
         messages=messages
@@ -229,14 +237,14 @@ final_text = "".join(b.text for b in response.content if b.type == "text")
 
 ```python
 response = client.messages.create(
-    model="claude-opus-5-5",
+    model="claude-opus-5-6",
     max_tokens=16000,
     tools=tools,
     messages=[{"role": "user", "content": "What's the weather in Paris?"}]
 )
 
 for block in response.content:
-    if block.type == "tool_use":
+    if block.type == "tool_use" and response.stop_reason == "tool_use":
         tool_name = block.name
         tool_input = block.input
         tool_use_id = block.id
@@ -244,7 +252,7 @@ for block in response.content:
         result = execute_tool(tool_name, tool_input)
 
         followup = client.messages.create(
-            model="claude-opus-5-5",
+            model="claude-opus-5-6",
             max_tokens=16000,
             tools=tools,
             messages=[
@@ -270,7 +278,7 @@ for block in response.content:
 tool_results = []
 
 for block in response.content:
-    if block.type == "tool_use":
+    if block.type == "tool_use" and response.stop_reason == "tool_use":
         result = execute_tool(block.name, block.input)
         tool_results.append({
             "type": "tool_result",
@@ -281,7 +289,7 @@ for block in response.content:
 # Send all results back at once
 if tool_results:
     followup = client.messages.create(
-        model="claude-opus-5-5",
+        model="claude-opus-5-6",
         max_tokens=16000,
         tools=tools,
         messages=[
@@ -309,16 +317,16 @@ tool_result = {
 
 ## Tool Choice
 
-`tool_choice` is `{"type": "auto"}` by default. Forcing a call (`{"type": "any"}` or `{"type": "tool", "name": ...}`) returns a 400 on Claude Opus 5.5, Claude Sonnet 5.5, Claude Fable 5.2, Claude Mythos 5.2, Claude Fable 5.1, and Claude Mythos 5.1; Claude Opus 5, Claude Sonnet 5, and older models accept it. Steer with the prompt instead, and keep the schema guarantee with `strict: true`:
+`tool_choice` is `{"type": "auto"}` by default. Forcing a call (`{"type": "any"}` or `{"type": "tool", "name": ...}`) returns a 400 on Claude Opus 5.6, Claude Sonnet 5.6, Claude Opus 5.5, Claude Sonnet 5.5, Claude Fable 5.2, Claude Mythos 5.2, Claude Fable 5.1, and Claude Mythos 5.1; Claude Opus 5, Claude Sonnet 5, and older models accept it. Steer with the prompt instead, and enforce the schema with `strict: true`:
 
 ```python
 response = client.messages.create(
-    model="claude-opus-5-5",
+    model="claude-opus-5-6",
     max_tokens=16000,
     tools=[{**tool, "strict": True} for tool in tools],  # schemas must set additionalProperties: false
     messages=[{"role": "user", "content": "What's the weather in Paris? Use the get_weather tool."}]
 )
-# auto does not guarantee a call - check for a tool_use block and re-prompt if none came back
+# auto does not guarantee a call - run one only if stop_reason is "tool_use", and re-prompt if none came back
 ```
 
 ---
@@ -333,7 +341,7 @@ import anthropic
 client = anthropic.Anthropic()
 
 response = client.messages.create(
-    model="claude-opus-5-5",
+    model="claude-opus-5-6",
     max_tokens=16000,
     messages=[{
         "role": "user",
@@ -355,13 +363,15 @@ for block in response.content:
 
 ### Upload Files for Analysis
 
+`client.files` needs SDK 0.124.0 or later.
+
 ```python
 # 1. Upload a file
-uploaded = client.beta.files.upload(file=open("sales_data.csv", "rb"))
+uploaded = client.files.upload(file=open("sales_data.csv", "rb"))
 
 # 2. Pass to code execution via container_upload block
 response = client.messages.create(
-    model="claude-opus-5-5",
+    model="claude-opus-5-6",
     max_tokens=16000,
     messages=[{
         "role": "user",
@@ -388,8 +398,8 @@ for block in response.content:
         if not result.type.endswith("_error"):
             for file_ref in result.content:
                 if file_ref.file_id:
-                    metadata = client.beta.files.retrieve_metadata(file_ref.file_id)
-                    file_content = client.beta.files.download(file_ref.file_id)
+                    metadata = client.files.retrieve_metadata(file_ref.file_id)
+                    file_content = client.files.download(file_ref.file_id)
                     # Use basename to prevent path traversal; validate result
                     safe_name = os.path.basename(metadata.filename)
                     if not safe_name or safe_name in (".", ".."):
@@ -405,7 +415,7 @@ for block in response.content:
 ```python
 # First request: set up environment
 response1 = client.messages.create(
-    model="claude-opus-5-5",
+    model="claude-opus-5-6",
     max_tokens=16000,
     messages=[{"role": "user", "content": "Create data.json with sample data"}],
     tools=[{"type": "code_execution_20260120", "name": "code_execution"}]
@@ -417,7 +427,7 @@ container_id = response1.container.id
 # Second request: reuse the same container
 response2 = client.messages.create(
     container=container_id,
-    model="claude-opus-5-5",
+    model="claude-opus-5-6",
     max_tokens=16000,
     messages=[{"role": "user", "content": "Read data.json and display as a formatted table"}],
     tools=[{"type": "code_execution_20260120", "name": "code_execution"}]
@@ -459,7 +469,7 @@ import anthropic
 client = anthropic.Anthropic()
 
 response = client.messages.create(
-    model="claude-opus-5-5",
+    model="claude-opus-5-6",
     max_tokens=16000,
     messages=[{"role": "user", "content": "Remember that my preferred language is Python."}],
     tools=[{"type": "memory_20250818", "name": "memory"}],
@@ -468,24 +478,16 @@ response = client.messages.create(
 
 ### SDK Memory Helper
 
-Subclass `BetaAbstractMemoryTool`:
+`BetaLocalFilesystemMemoryTool` implements every memory command on local disk and rejects paths outside its directory, so don't write the handlers yourself. Give each user their own `base_path`.
 
 ```python
-from anthropic.lib.tools import BetaAbstractMemoryTool
+from anthropic.tools.memory import BetaLocalFilesystemMemoryTool
 
-class MyMemoryTool(BetaAbstractMemoryTool):
-    def view(self, command): ...
-    def create(self, command): ...
-    def str_replace(self, command): ...
-    def insert(self, command): ...
-    def delete(self, command): ...
-    def rename(self, command): ...
-
-memory = MyMemoryTool()
+memory = BetaLocalFilesystemMemoryTool(base_path="./memory")
 
 # Use with tool runner
 runner = client.beta.messages.tool_runner(
-    model="claude-opus-5-5",
+    model="claude-opus-5-6",
     max_tokens=16000,
     tools=[memory],
     messages=[{"role": "user", "content": "Remember my preferences"}],
@@ -494,6 +496,8 @@ runner = client.beta.messages.tool_runner(
 for message in runner:
     print(message)
 ```
+
+With `AsyncAnthropic`, use `BetaAsyncLocalFilesystemMemoryTool`. For other storage, such as a database, subclass `BetaAbstractMemoryTool` from the same module and implement `view`, `create`, `str_replace`, `insert`, `delete` and `rename`.
 
 For full implementation examples, fetch:
 
@@ -520,7 +524,7 @@ class ContactInfo(BaseModel):
 client = anthropic.Anthropic()
 
 response = client.messages.parse(
-    model="claude-opus-5-5",
+    model="claude-opus-5-6",
     max_tokens=16000,
     messages=[{
         "role": "user",
@@ -528,6 +532,10 @@ response = client.messages.parse(
     }],
     output_format=ContactInfo,
 )
+
+# parse() raises pydantic.ValidationError on cut-off JSON, but not on an empty reply
+if response.stop_reason != "end_turn":
+    raise RuntimeError(f"no usable output: {response.stop_reason}")
 
 # response.parsed_output is a validated ContactInfo instance
 contact = response.parsed_output
@@ -539,7 +547,7 @@ print(contact.interests)      # ["API", "SDKs"]
 
 ```python
 response = client.messages.create(
-    model="claude-opus-5-5",
+    model="claude-opus-5-6",
     max_tokens=16000,
     messages=[{
         "role": "user",
@@ -564,16 +572,20 @@ response = client.messages.create(
 )
 
 import json
-# output_config.format guarantees the first block is text with valid JSON
-text = next(b.text for b in response.content if b.type == "text")
+if response.stop_reason != "end_turn":  # e.g. max_tokens, schema_enforcement_failed
+    raise RuntimeError(f"no usable output: {response.stop_reason}")
+# The last text block holds the JSON
+text = next(b.text for b in reversed(response.content) if b.type == "text")
 data = json.loads(text)
 ```
 
 ### Strict Tool Use
 
+Run the calls only when `stop_reason` is `tool_use` (`shared/tool-use-concepts.md` -> When output doesn't match the schema).
+
 ```python
 response = client.messages.create(
-    model="claude-opus-5-5",
+    model="claude-opus-5-6",
     max_tokens=16000,
     messages=[{"role": "user", "content": "Book a flight to Tokyo for 2 passengers on March 15"}],
     tools=[{
@@ -598,7 +610,7 @@ response = client.messages.create(
 
 ```python
 response = client.messages.create(
-    model="claude-opus-5-5",
+    model="claude-opus-5-6",
     max_tokens=16000,
     messages=[{"role": "user", "content": "Plan a trip to Paris next month"}],
     output_config={

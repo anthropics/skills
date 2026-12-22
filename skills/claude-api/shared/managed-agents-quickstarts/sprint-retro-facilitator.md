@@ -16,7 +16,7 @@ Pulls a closed sprint from Linear, synthesizes themes, and writes the retro doc 
 name: Sprint retro facilitator
 description: Pulls a closed sprint from Linear, synthesizes themes, and writes the retro doc before the meeting.
 model:
-  id: claude-opus-5-5
+  id: claude-opus-5-6
   effort: low
 mcp_servers:
   - name: linear

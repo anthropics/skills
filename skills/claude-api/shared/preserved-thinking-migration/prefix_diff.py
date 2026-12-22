@@ -28,9 +28,15 @@ Dependency-free (Python 3.8+). Two modes:
      not findings. The diff mode (or the API's own response) is the evidence.
 
 What the comparison ignores, on purpose (the API ignores them too):
-  cache_control markers anywhere; an explicit strict: false / eager_input_streaming: false on a tool (the defaults);
-  string content vs a single text block (same thing); leading/trailing whitespace of a
-  text block, and whitespace-only text blocks; key order; tool ORDER in the tools array
+  cache_control on a block or tool, and caller on a block; an explicit strict: false, defer_loading: false or
+  input_examples: [] on a tool (the defaults); adding or removing the pinned tools list of an mcp_toolset or an
+  mcp_tool_listing block (the API compares the tool list in effect, so a pin, an unpin or a dropped listing that
+  changes that list is a break this script cannot see; a list that both requests carry is compared); a
+  tool_result's content missing, empty or whitespace; one user or assistant message vs the same blocks in several
+  (a continued reply merged into the message it continues is still reported, and so is a thinking block that moved
+  among its turn's blocks; the checks of a compaction request and of its adoption still go message by message);
+  string content vs a single text block (same thing); leading/trailing
+  whitespace of a text block, and whitespace-only text blocks; key order; tool ORDER in the tools array
   (tools bind as a name-keyed set); a defer_loading tool that no tool_reference (at any depth),
   tool-search result or tool_addition has named yet; thinking / redacted_thinking blocks themselves (they are what is validated, not
   part of the compared prefix) -- the API only requires that every kept thinking block
@@ -42,22 +48,26 @@ What the comparison ignores, on purpose (the API ignores them too):
   its URL string: a rotated URL to the same bytes is a MATCH here and at the API, but the
   same URL serving different bytes is a break the API catches and this script cannot see.
 
-Interior whitespace, tool_use.input bytes, tool_result text, image bytes, a tool's strict /
-eager_input_streaming flags and every other difference count.
+Interior whitespace, tool_use.input values (a null member included), tool_result text, image bytes,
+nulls inside a tool's input_schema, a tool's strict / eager_input_streaming flags (eager_input_streaming: false
+is not the same as leaving it out) and every other difference count.
 
 A pair where the later request keeps the earlier one's messages up to some point and replaces
 everything after it, with NO replayed thinking block at or after that point (a branch, a
 regenerate, a retry of the last turn), is reported as MATCH with a "branch" note: nothing the
 API would check has changed. This assumes consecutive requests of one conversation; a capture
-that skips requests can make a real edit look like a branch.
+that skips requests can make a real edit look like a branch, and a message that a skipped request
+carried look inserted before the reply.
 
 This script's kind/pattern is a guess from the bodies alone; the API's own response (the
 input_transformations entries, the 400 text, and the diagnosis header when present) is the
 authority when they differ. One modelling limit to keep in mind: the pair diff compares each
 request with the previous one, while the API judges each replayed block against the request that
 produced it. The two agree for an append-only or steadily edited history; they differ when a
-harness alternates prompts per model and restores them (handled: the diff then compares against
-the last request on the same model) and for blocks minted before a later-referenced tool entered
+harness alternates prompts per model and restores them (the diff then compares against
+the last request on the same model; it doesn't know which models read each other's blocks, so the
+pair stays a MISMATCH when another model that runs the check has added blocks since then that follow the change)
+and for blocks minted before a later-referenced tool entered
 the prefix (the "at most" count). In particular its counts of removed, inserted and modified items can differ from these, and its
 treatment of image and document bytes may become finer-grained than the whole-source comparison here.
 """
@@ -81,15 +91,17 @@ for _stream in (sys.stdout, sys.stderr):
 IGNORED_TOOL_KEYS = {"cache_control"}          # strict and eager_input_streaming ARE compared
 MEDIA_TYPES = {"image", "document", "image_url", "document_url"}
 INT_LIMIT = 2 ** 63
+# Members that hold the caller's or the model's own JSON, where the API compares a null as a value.
+FREE_FORM_KEYS = {"input", "input_schema", "input_examples", "output_schema", "output_examples"}
 
 
-def clean(obj):
-    """Recursively drop None-valued keys, collapse integral floats (1.0 -> 1), and sort nothing
-    (fp() sorts keys). Applied to every compared value."""
+def clean(obj, free_form=False):
+    """Recursively drop None-valued keys outside free-form JSON, collapse integral floats (1.0 -> 1),
+    and sort nothing (fp() sorts keys). Applied to every compared value."""
     if isinstance(obj, dict):
-        return {k: clean(v) for k, v in obj.items() if v is not None}
+        return {k: clean(v, free_form or k in FREE_FORM_KEYS) for k, v in obj.items() if free_form or v is not None}
     if isinstance(obj, list):
-        return [clean(v) for v in obj]
+        return [clean(v, free_form) for v in obj]
     if isinstance(obj, float) and obj.is_integer() and abs(obj) < INT_LIMIT:
         return int(obj)
     return obj
@@ -99,17 +111,24 @@ def canon_tool_entry(entry):
     """One tools[] entry or by-value tool definition, in the shape the API compares: the API
     stores a member left at its default as the member spelled out, so `type: "custom"` equals
     type absent, `description: ""` equals description absent, `allowed_callers: ["direct"]`
-    equals allowed_callers absent, and a custom entry's strict / eager_input_streaming default
-    to False (their VALUES are compared; cache_control is not)."""
+    equals allowed_callers absent, `defer_loading: false` and `input_examples: []` equal absent,
+    and a custom entry's strict defaults to False (its VALUE is compared; cache_control is not).
+    eager_input_streaming has no such default: false is not the same as absent."""
     entry = clean({k: v for k, v in entry.items() if k not in IGNORED_TOOL_KEYS})
     if entry.get("description") == "":
         entry.pop("description")
     if entry.get("allowed_callers") == ["direct"]:
         entry.pop("allowed_callers")
+    if entry.get("defer_loading") is False:
+        entry.pop("defer_loading")
+    if entry.get("input_examples") == []:
+        entry.pop("input_examples")
+    schema = entry.get("input_schema")
+    if isinstance(schema, dict):   # at the top level only, these two left out and null are the same
+        entry["input_schema"] = {k: v for k, v in schema.items() if v is not None or k not in ("properties", "required")}
     if not entry.get("type") or entry.get("type") == "custom":
         entry.pop("type", None)
         entry.setdefault("strict", False)
-        entry.setdefault("eager_input_streaming", False)
     return entry
 
 # ----------------------------------------------------------------------------- loading
@@ -205,13 +224,18 @@ def canon_blocks(content):
             if t == "thinking":
                 texts[sig] = b.get("thinking")   # kept so a later request's text can be compared (a modified block is a break)
             continue
+        if t == "mcp_tool_listing":
+            continue   # outside the compared prefix: an echo may carry it or not (canon_listings keeps it)
         b = clean({k: v for k, v in b.items() if k != "cache_control"})
         tl = b.get("tool")
         if t == "tool_addition" and isinstance(tl, dict) and tl.get("type") == "tool_definition" \
                 and isinstance(tl.get("definition"), dict):
             # compared in the API's canonical shape, exactly as a tools[] entry: a replay that only
             # spells out a default (type "custom", description "") is not an edit
-            b["tool"] = dict(tl, definition=canon_tool_entry(tl["definition"]))
+            definition = canon_tool_entry(tl["definition"])
+            if definition.get("type") == "mcp_toolset":
+                definition.pop("tools", None)   # a pinned list: canon_listings keeps it
+            b["tool"] = dict(tl, definition=definition)
         if b.get("citations") in ([], None):
             b.pop("citations", None)
         if t == "text":
@@ -219,6 +243,7 @@ def canon_blocks(content):
             if txt.strip() == "":
                 continue
             b["text"] = txt.strip()
+        b.pop("caller", None)
         if t == "tool_result":
             if b.get("is_error") is False:
                 b.pop("is_error")
@@ -227,6 +252,8 @@ def canon_blocks(content):
             if isinstance(b.get("content"), list):
                 inner, _s, _t = canon_blocks(b["content"])
                 b["content"] = inner
+            if not b.get("content"):
+                b.pop("content", None)
         if t in ("image", "document") and isinstance(b.get("source"), dict) and b["source"].get("type") == "url":
             # the API compares the bytes behind the URL, not the URL string: drop it, keep the rest
             b["source"] = {k: v for k, v in b["source"].items() if k != "url"}
@@ -234,6 +261,22 @@ def canon_blocks(content):
         b["_wire"] = wire_idx
         blocks.append(b)
     return blocks, sigs, texts
+
+
+def canon_listings(content):
+    """The MCP tool lists that a message carries, as ((block type, server), wire index, list in name order): an
+    mcp_tool_listing block's, and the one pinned in an mcp_toolset defined by value."""
+    out = []
+    for i, b in enumerate(content if isinstance(content, list) else []):
+        source = b if isinstance(b, dict) else {}
+        if source.get("type") == "tool_addition":
+            tool = source.get("tool") if isinstance(source.get("tool"), dict) else {}
+            source = tool.get("definition") if isinstance(tool.get("definition"), dict) else {}
+        server, tools = source.get("mcp_server_name"), source.get("tools")
+        if source.get("type") in ("mcp_tool_listing", "mcp_toolset") and isinstance(server, str) and isinstance(tools, list):
+            entries = [fp({k: t.get(k) for k in ("name", "description", "input_schema")}) for t in tools if isinstance(t, dict)]
+            out.append(((b["type"], server), i, sorted(entries)))
+    return out
 
 
 def canon_system(system):
@@ -330,7 +373,7 @@ def canon_messages(messages):
         for k in ("clear_at", "output_config"):
             if m.get(k) is not None:
                 entry[k] = m[k]
-        out.append({"msg": entry, "sigs": sigs, "texts": texts})
+        out.append({"msg": entry, "sigs": sigs, "texts": texts, "listings": canon_listings(m.get("content"))})
     return out
 
 
@@ -342,8 +385,8 @@ def _strip_wire(obj):
     return obj
 
 
-def fp(obj):
-    return json.dumps(clean(_strip_wire(obj)), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+def fp(obj, free_form=False):
+    return json.dumps(clean(_strip_wire(obj), free_form), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
 def wire(block, fallback):
@@ -366,9 +409,9 @@ def excerpt(s, at, width=40):
     return ("..." if lo else "") + s[lo:at + width].replace("\n", "\\n") + ("..." if at + width < len(s) else "")
 
 
-def attribute(label, old, new):
+def attribute(label, old, new, free_form=False):
     """Claude-Code-style one-liner for a changed scalar/object."""
-    so, sn = (old if isinstance(old, str) else fp(old)), (new if isinstance(new, str) else fp(new))
+    so, sn = (old if isinstance(old, str) else fp(old, free_form)), (new if isinstance(new, str) else fp(new, free_form))
     at = first_diff_char(so, sn)
     if at < 0:
         return "%s changed (representation only)" % label
@@ -395,6 +438,14 @@ def diff_system(a, b):
     return notes
 
 
+def _pinned_alike(a, b):
+    """Two tools[] entries without the tools list of an mcp_toolset that only one of them pins: pinning or unpinning is
+    an edit only if the list in effect changes, which bodies don't show."""
+    if a.get("type") == "mcp_toolset" and ("tools" in a) != ("tools" in b):
+        return [{k: v for k, v in e.items() if k != "tools"} for e in (a, b)]
+    return a, b
+
+
 def diff_tools(ta, tb):
     ia, da, refa = ta
     ib, db, refb = tb
@@ -405,9 +456,11 @@ def diff_tools(ta, tb):
         elif name not in ia:
             notes.append("tools: %s added" % name); set_changed = True
         elif fp(ia[name]) != fp(ib[name]):
-            for field in sorted(set(ia[name]) | set(ib[name])):
-                if fp(ia[name].get(field)) != fp(ib[name].get(field)):
-                    notes.append(attribute("tools: %s %s" % (name, field), ia[name].get(field, ""), ib[name].get(field, "")))
+            ea, eb = _pinned_alike(ia[name], ib[name])
+            for field in sorted(set(ea) | set(eb)):
+                free = field in FREE_FORM_KEYS   # the value alone has lost the key that keeps its nulls
+                if fp(ea.get(field), free) != fp(eb.get(field), free):
+                    notes.append(attribute("tools: %s %s" % (name, field), ea.get(field, ""), eb.get(field, ""), free))
     # deferred tools: bound only once referenced in request N (the minting request's view)
     for name in sorted(refa | refb):
         if name in da or name in db:
@@ -415,8 +468,10 @@ def diff_tools(ta, tb):
                 notes.append("tools: deferred %s (referenced) removed" % name); set_changed = True
             elif name not in da:
                 pass  # newly loaded by reference: allowed
-            elif fp(da[name]) != fp(db[name]):
-                notes.append(attribute("tools: deferred %s (referenced)" % name, da[name], db[name]))
+            else:
+                ea, eb = _pinned_alike(da[name], db[name])
+                if fp(ea) != fp(eb):
+                    notes.append(attribute("tools: deferred %s (referenced)" % name, ea, eb))
     return notes, set_changed
 
 
@@ -623,12 +678,22 @@ def _classify_runs(A, B, ops):
     return res
 
 
-def diff_messages(A, B):
+def diff_messages(A, B, reply_follows=True, sent_between=(), start=0, reply_checked=True):
     """A, B: canonical message lists (request N, request N+1). Returns a dict describing the
-    messages-section verdict, or None when A is an unchanged prefix of B (chain warnings aside)."""
+    messages-section verdict, or None when nothing the check compares has changed.
+    reply_follows=False where A stands in for a compacted range, so B's next message need not be the reply to it.
+    sent_between: the message lists of requests sent between the two, each from the place of B[start] on."""
+    moved, listing = _moved_thinking(A, B), _edited_listing(A, B)
+    if listing and not any(at > listing[:2] for at in thinking_positions(B)):
+        listing = None
+    A = _split_like(A, B)
     fa = [fp(x["msg"]) for x in A]
     fb = [fp(x["msg"]) for x in B]
     res = {"notes": [], "thinking_notes": []}
+    if moved is not None:
+        res["thinking_notes"].append(
+            "the thinking block in messages[%d] is re-sent at another place among its turn's blocks: the API binds it to the "
+            "content in front of it" % moved)
 
     # thinking-chain check over the shared region: the API requires every kept thinking block
     # after the first to have been minted right after the kept block now in front of it, so the
@@ -643,8 +708,10 @@ def diff_messages(A, B):
     if sb and sa != sb and later and [s for s in sb if s in sa] and [s for s in sb if s in sa][-1] != sa[-1]:
         res["thinking_notes"].append(
             "the newest already-sent thinking block (messages[%d]) was removed while a later block (messages[%d]) remains: "
-            "that later block was minted right after the removed one, so its recorded predecessor is gone (predecessor_missing)"
-            % (seq_a[-1][0], later[0][0]))
+            % (seq_a[-1][0], later[0][0])
+            + ("that later block was minted right after the removed one, so its recorded predecessor is gone (predecessor_missing)"
+               if reply_checked else
+               "the removed reasoning is lost, but the API doesn't reject that later block, because its model doesn't run the prefix check"))
     elif sb and sa != sb:
         kept = [s for s in sb if s in sa]
         new_in_b = [s for s in sb if s not in sa]
@@ -653,6 +720,8 @@ def diff_messages(A, B):
         if not ok:
             if idx != sorted(idx):
                 what = "re-sent in a different order (predecessor_reordered)"
+            elif len(set(idx)) < len(idx):
+                what = "re-sent with one block more than once"
             elif new_in_b:
                 what = "re-sent with thinking blocks that were not in the earlier request"
             else:
@@ -673,7 +742,34 @@ def diff_messages(A, B):
                     "the API rejects a modified thinking block with a 400 (truncated, summarized or re-wrapped thinking is an edit)" % i)
                 break
 
+    if listing:   # it stands in the equal head, so it is the first change whatever follows
+        i, w, server = listing
+        res.update({"kind": "blocks_modified", "pattern": "unknown", "changed_validated": "messages.%d.content.%d" % (i, w),
+                    "position": "at", "items_modified": 1, "items_removed": 0, "items_inserted": 0, "messages_delta": 0,
+                    "first_changed_msg": i, "first_changed_wire": (i, w)})
+        res["notes"].append("messages[%d] content[%d]: the tool list of MCP server %s changed (later edits are not listed)"
+                            % (i, w, server))
+        return res
+
     if len(B) >= len(A) and fb[:len(A)] == fa:
+        # the reply follows request N's messages directly, so a message between them and its thinking is an insertion
+        n = len(A)
+        reply = next((i for i in range(n, len(B)) if B[i]["msg"]["role"] == "assistant"), len(B))
+        end = next((i for i in range(reply, len(B)) if B[i]["msg"]["role"] != "assistant"), len(B))
+        extra = [i for i in range(n, reply) if B[i]["msg"]["role"] != "user" or B[i]["msg"]["content"]]
+        asked = len(turns(B[start:reply]))
+        carried = any(sum(1 for _t in _equal_turns(X, B[start:reply])) == asked == len(turns(X)) for X in sent_between)
+        if extra and reply_follows and not carried and A and any(x["sigs"] for x in B[reply:end]):
+            where = "messages[%d]" % extra[0] if len(extra) == 1 else "messages[%d..%d]" % (extra[0], extra[-1])
+            res.update({"kind": "blocks_inserted", "pattern": "block_inserted" if len(extra) == 1 else "unknown",
+                        "changed_validated": "messages.%d" % extra[0], "position": "at", "items_modified": 0, "items_removed": 0,
+                        "items_inserted": sum(1 + len(B[i]["msg"]["content"]) for i in extra),
+                        "messages_delta": len(extra), "first_changed_msg": extra[0]})
+            res["notes"].append("%s (%s) inserted between the earlier request's last message and the reply in messages[%d] "
+                                "(not an edit if the capture skips a request that carried %s)"
+                                % (where, ", ".join(str(B[i]["msg"]["role"]) for i in extra), reply,
+                                   "it" if len(extra) == 1 else "them"))
+            return res
         return None if not res["thinking_notes"] else {"pattern": None, "kind": None, **res}
 
     # branch / regenerate / retry: the shared head is intact up to the divergence and no replayed
@@ -714,6 +810,106 @@ def diff_messages(A, B):
     return res
 
 
+def turns(msgs):
+    """The canonical messages grouped as the API joins them: consecutive user or assistant messages are one turn."""
+    out = []
+    for x in msgs:
+        m = x["msg"]
+        if (out and m["role"] in ("user", "assistant") and out[-1][-1]["msg"]["role"] == m["role"]
+                and set(m) == set(out[-1][-1]["msg"]) == {"role", "content"}):
+            out[-1].append(x)
+        else:
+            out.append([x])
+    return out
+
+
+def joined_turn(turn):
+    return dict(turn[0]["msg"], content=[b for x in turn for b in x["msg"]["content"]])
+
+
+def _equal_turns(A, B):
+    """(turn of A, turn of B, B's message number) for the leading turns whose blocks are equal, however they are split."""
+    at = 0
+    for ta, tb in zip(turns(A), turns(B)):
+        if fp(joined_turn(ta)) != fp(joined_turn(tb)):
+            break
+        yield ta, tb, at
+        at += len(tb)
+
+
+def _moved_thinking(A, B):
+    """The number of the first message of B that re-sends a thinking block with more or fewer blocks of its turn in front
+    of it than in A, or None."""
+    def in_front(turn):
+        out, before = {}, 0
+        for i, x in enumerate(turn):
+            for w, s in x["sigs"]:
+                out[s] = (before + sum(1 for b in x["msg"]["content"] if wire(b, 0) < w), i)
+            before += len(x["msg"]["content"])
+        return out
+
+    for ta, tb, at in _equal_turns(A, B):
+        front_a = in_front(ta)
+        for s, (before, i) in in_front(tb).items():
+            if s and s in front_a and front_a[s][0] != before:
+                return at + i
+    return None
+
+
+def _edited_listing(A, B):
+    """(message, wire index, server) in B of the first MCP tool list that differs from the one A carries in its place, or
+    None. A list that only one of the two requests carries is not compared."""
+    def lists(turn, at=0):
+        out = {}
+        for i, x in enumerate(turn):
+            for key, w, tools in x.get("listings", []):
+                out.setdefault(key, []).append((at + i, w, tools))
+        return out
+
+    head = list(_equal_turns(A, B))
+    used_a, used_b = sum(len(ta) for ta, _tb, _at in head), sum(len(tb) for _ta, tb, _at in head)
+    same = 0   # the equal first messages of the turn that differs
+    for xa, xb in zip(A[used_a:], B[used_b:]):
+        if fp(xa["msg"]) != fp(xb["msg"]):
+            break
+        same += 1
+    head.append((A[used_a:used_a + same], B[used_b:used_b + same], used_b))
+
+    for ta, tb, at in head:
+        lists_a = lists(ta)
+        edited = []
+        for key, found in lists(tb, at).items():
+            old = lists_a.get(key, [])
+            edited += [(i, w, key[1]) for (_i, _w, was), (i, w, now) in zip(old, found if len(old) == len(found) else [])
+                       if was != now]
+        if edited:
+            return min(edited)
+    return None
+
+
+def _split_like(A, B):
+    """A with its leading turns split into messages the way B splits them, up to the first turn whose blocks differ.
+    A different split alone is then no edit, and any other difference is reported at B's message numbers."""
+    def lengths(turn):
+        return [len(x["msg"]["content"]) for x in turn]
+
+    out, used = [], 0
+    for ta, tb, _at in _equal_turns(A, B):
+        if used + len(ta) == len(A):   # after A's last block: new in B (a continued reply's thinking), not part of the head
+            own = {s for x in ta for _w, s in x["sigs"] if s}
+            keep = len(ta) if lengths(tb)[:len(ta)] == lengths(ta) else 1
+            while len(tb) > keep and not tb[-1]["msg"]["content"] and not any(s in own for _w, s in tb[-1]["sigs"]):
+                tb = tb[:-1]
+        if lengths(ta) == lengths(tb):
+            out += ta
+        else:   # the turn keeps A's thinking blocks, in order, so the chain check still sees them
+            out.append({"msg": tb[0]["msg"], "sigs": [s for x in ta for s in x["sigs"]],
+                        "texts": {s: t for x in ta for s, t in x.get("texts", {}).items()}})
+            out += [{"msg": x["msg"], "sigs": [], "texts": {}} for x in tb[1:]]
+        used += len(ta)
+    return out + A[used:]
+
+
 def thinking_positions(B):
     """(msg_index, wire_block_index) of every thinking block in request N+1."""
     out = []
@@ -727,6 +923,19 @@ def _model_key(model):
     """Dated aliases of one model (claude-x-5-1 and claude-x-5-1-20260901, or -latest) read each other's blocks;
     compare on the undated name so they count as the same model here."""
     return re.sub(r"-(\d{8}|latest)$", "", model or "")
+
+
+def _predates_check(model):
+    """Models from before preserved thinking don't run the prefix check, and it doesn't cover their blocks."""
+    return bool(re.fullmatch(r"claude-(3-.+|(opus|sonnet|haiku|fable|mythos)-(4(-\d)?|5))", _model_key(model)))
+
+
+def _can_precede_block(message):
+    """System messages, and messages that show the model nothing, can come before a signed compaction block."""
+    content = message.get("content")
+    return message.get("role") == "system" or isinstance(content, list) and bool(content) and all(
+        isinstance(b, dict) and (b.get("type") == "compaction" and b.get("content") is None
+                                 or b.get("type") == "fallback" and message.get("role") == "user") for b in content)
 
 
 def compaction_start(messages):
@@ -852,7 +1061,7 @@ def _pick_compaction_request(pending, A_all, kept_at):
     return tied[-1] if tied else (None, None, 0)
 
 
-def diff_pair(reqA, reqB, mint_models=None, compaction_requests=None):
+def diff_pair(reqA, reqB, mint_models=None, compaction_requests=None, sent_between=()):
     """mint_models: optional {signature: model id that produced the block}, built by run_diff from the
     capture order. Used only to separate blocks minted by the model now being called from blocks
     minted by another model, which are judged by the model check rather than this prefix comparison.
@@ -860,12 +1069,13 @@ def diff_pair(reqA, reqB, mint_models=None, compaction_requests=None):
     in capture order. When the later request adopts a block, the API checks the kept turns against the system prompt
     and tools of the compaction request that produced it, not the previous turn's, so that request becomes the
     reference side, and the adopting request must have dropped exactly the messages it carried. The result then
-    carries adopted_compaction=True and reference_request=<label> (None when no captured request could be tied)."""
+    carries adopted_compaction=True and reference_request=<label> (None when no captured request could be tied).
+    sent_between: the requests sent between the two; a message that one of them carried is not read as inserted."""
     B_sys = canon_system(reqB.get("system"))
     B_tools = canon_tools(reqB.get("tools"), reqB.get("messages"))
     B_msgs = canon_messages(reqB.get("messages"))
     b_start = compaction_start(reqB.get("messages"))
-    compaction_note = None
+    compaction_note, compaction_breaks = None, []
     boundary_notes, boundary_mismatch, adopted, reference, reference_label, block_altered = [], None, False, reqA, None, False
     if b_start is not None:
         # The check restarts at the last applied compaction block. Everything before it is outside the comparison, so
@@ -913,10 +1123,9 @@ def diff_pair(reqA, reqB, mint_models=None, compaction_requests=None):
                                          "(%s) carried only messages[0..%d]: the kept turns no longer directly follow the summarized "
                                          "messages, so their thinking fails the check" % (kept_at - 1, label, n - 1))
                 elif kept_at < n:
-                    boundary_notes.append("the adopting request dropped messages[0..%d] of the earlier request, but the compaction request "
-                                          "(%s) carried messages[0..%d]: the summarized messages left behind the block are not rejected, "
-                                          "the model sees them twice (summary, then verbatim), and whether the thinking inside them still "
-                                          "verifies is not documented -- drop them" % (kept_at - 1, label, n - 1))
+                    compaction_breaks.append("%d extra message(s) sit between the block and the kept turns, usually ones that %s summarized: "
+                                             "the thinking in them and after them fails the check -- drop them"
+                                             % (n - kept_at, label))
                 if len(compaction_requests or []) > 1:
                     boundary_notes.append("%d compaction requests were pending; %s is the one whose messages tie to the dropped range"
                                           % (len(compaction_requests), label))
@@ -956,7 +1165,7 @@ def diff_pair(reqA, reqB, mint_models=None, compaction_requests=None):
         elif j is None:
             A_msgs = B_msgs[:b_start]
             compaction_note = ("compared from the compaction block in messages[%d] of the later request, which the earlier request "
-                               "does not carry (it arrived in the reply): the check restarts there, so nothing before it is compared" % b_start)
+                               "does not carry (it arrived in the reply): the check restarts there, so no message before it is compared" % b_start)
         else:
             A_msgs = B_msgs[:b_start] + A_all[j:]
             compaction_note = ("compared from the compaction block in messages[%d] of the later request (messages[%d] of the earlier one): "
@@ -973,10 +1182,16 @@ def diff_pair(reqA, reqB, mint_models=None, compaction_requests=None):
         ambiguous_note = ("%d signed compaction blocks with content (%s): the API accepts one per request and rejects this "
                           "request with a 400 -- send only the block the last compaction returned"
                           % (len(signed_blocks), ", ".join(signed_blocks)))
+    elif signed_blocks and b_start and _has_signed_block(reqB["messages"][b_start]) and not all(map(_can_precede_block, reqB["messages"][:b_start])):
+        compaction_note = None
+        compaction_breaks.append("messages come before the signed compaction block (%s): the API rejects this request with a 400 "
+                                 "(compaction_block_misplaced) -- remove the summarized messages, so that the block comes first" % signed_blocks[0])
 
     sys_notes = diff_system(A_sys, B_sys)
     tool_notes, set_changed = diff_tools(A_tools, B_tools)
-    msg = diff_messages(A_msgs, B_msgs)
+    msg = diff_messages(A_msgs, B_msgs, start=b_start or 0, reply_checked=not _predates_check(reqA.get("model")),
+                        sent_between=[canon_messages(from_compaction(r.get("messages"))[0]) for r in sent_between],
+                        reply_follows=b_start is None or j is not None or (kept_at is not None and kept_at < len(A_all)))
     if boundary_mismatch and not (msg and msg.get("kind")):
         # Too many messages dropped at adoption: reported as the kept turns' thinking failing, the way the API would
         msg = {"kind": "blocks_removed", "pattern": "tail_kept", "changed_validated": "messages.1", "notes": [boundary_mismatch],
@@ -1020,6 +1235,7 @@ def diff_pair(reqA, reqB, mint_models=None, compaction_requests=None):
         result["thinking_notes"] = list(msg.get("thinking_notes", []))
     if ambiguous_note:
         result["thinking_notes"].append(ambiguous_note)
+    result["thinking_notes"].extend(compaction_breaks)
     extra_notes = demoted + boundary_notes
     if B_tools[1] and _carries_tool_changes(reqB.get("messages")):
         extra_notes.append("the compaction block carries tool_changes, which this script does not read: an edit to a "
@@ -1040,7 +1256,7 @@ def diff_pair(reqA, reqB, mint_models=None, compaction_requests=None):
             if sections:
                 model_note += (" If %s cannot read blocks produced by %s, the model check drops them as "
                                "model_binding_mismatch before the prefix check sees them, so this edit goes unreported on this request and "
-                               "surfaces on the next request that runs on a model that can read them; if it can read them, the prefix "
+                               "surfaces, unless it's undone, on the next request that runs on a model that can read them; if it can read them, the prefix "
                                "check applies now." % (model_b, model_a))
         else:
             model_note = "model switch: %s -> %s (no replayed thinking block, so nothing for the model check to read)" % (model_a, model_b)
@@ -1127,7 +1343,7 @@ def diff_pair(reqA, reqB, mint_models=None, compaction_requests=None):
 
 def diff_compaction_request(prev, creq):
     """Check a captured compaction request (beta compact-2026-09-04) against the conversation turn before it. The API
-    verifies the kept turns' thinking only while the system prompt and the tools other than defer_loading ones match
+    verifies the kept turns' thinking only while the system prompt and tools (except unreferenced deferred ones) match
     the compaction request, so a summarizer prompt or a trimmed tool set on that request fails every kept block at
     adoption: reported as a mismatch here, where it is caused (a note when the request summarizes the whole turn, since
     nothing of it is kept). Its messages should be the first messages of the turn before it, or all of them plus the
@@ -1181,7 +1397,7 @@ def diff_compaction_request(prev, creq):
     result["verdict"] = "mismatch"
     result["notes"] = sys_notes + tool_notes + result["notes"] + [
         "the compaction request ran under a different %s than the conversation: the kept turns' thinking verifies only "
-        "while system and the non-deferred tools match the compaction request, so every kept block fails at adoption. Send "
+        "while system and tools (except deferred tools nothing has referenced) match the compaction request, so every kept block fails at adoption. Send "
         "the conversation's own system and tools on the compaction request, and put a summarization prompt in "
         "compaction.instructions" % " and ".join(("system prompt" if s == "system" else "tool set") for s in sections)]
     if sections == ["system"]:
@@ -1243,8 +1459,15 @@ def print_pair(la, lb, r):
           + ("  (a match proves nothing about binding when this is 0)" if r["replayed_thinking_blocks"] == 0 else ""))
     if r["verdict"] == "mismatch":
         n = r.get("thinking_blocks_that_would_fail", 0)
-        if n:
+        if r.get("checked_at"):
+            print("    this model doesn't run the prefix check, but %(changed)s is still changed at %(request)s, on %(model)s, which does. That request "
+                  "fails (a 400 or dropped blocks) if it replays thinking made under the old prefix by %(model)s "
+                  "or by a checked model that it reads (see \"Switching models mid-conversation\" in causes.md, beside this script)" % r["checked_at"])
+        elif n:
             print("    thinking blocks that would be dropped/rejected: at most %d (first one in messages[%s]; a block minted before a later-referenced tool or tool_addition entered the prefix is not bound to it, so the API's count can be lower)" % (n, r.get("first_failing_thinking_msg")))
+        elif r.get("thinking_blocks_minted_by_other_models"):
+            print("    another model's thinking blocks sit after the change -- they fail if this model reads them and both models run the prefix check. "
+                  "Before calling this broken or fine, look up both models under \"Switching models mid-conversation\" in causes.md, beside this script")
         else:
             print("    no replayed thinking block sits after the change -- nothing would be dropped on THIS request, but the edit is still a bug")
     for n in r.get("notes", []):
@@ -1307,7 +1530,7 @@ def diff_conversation(captured, args, results):
                          % (len(pending), ", ".join(l for l, _b in pending)))
     if len(bodies) < 2:
         raise SystemExit("need at least two request bodies (a .jsonl capture, two .json files, or a directory)")
-    # which model minted each replayed block: a signature first seen in request N+1 was produced by request N's model
+    # which model minted each replayed block: that of the last request that ended just before it, else the previous request's
     mint_models, seen = {}, set()
     for _l, body in bodies:
         for m in body.get("messages") or []:
@@ -1315,14 +1538,19 @@ def diff_conversation(captured, args, results):
                 if isinstance(blk, dict) and blk.get("type") == "thinking" and blk.get("signature"):
                     seen.add(blk["signature"])
     seen_so_far = set()
+    ending = lambda messages: [len(messages)] + [fp(x["msg"]) for x in canon_messages(messages[-1:])]
+    endings = [ending(body.get("messages") or []) for _l, body in bodies]
     for idx, (_l, body) in enumerate(bodies):
-        for m in body.get("messages") or []:
+        for at, m in enumerate(body.get("messages") or []):
             for blk in (m.get("content") if isinstance(m.get("content"), list) else []):
-                if isinstance(blk, dict) and blk.get("type") == "thinking" and blk.get("signature") and blk["signature"] not in seen_so_far:
-                    seen_so_far.add(blk["signature"])
-                    if idx > 0 and bodies[idx - 1][1].get("model"):
-                        mint_models[blk["signature"]] = bodies[idx - 1][1]["model"]
-    last_on_model = {}
+                sig = isinstance(blk, dict) and blk.get("type") in ("thinking", "redacted_thinking") and (blk.get("signature") or blk.get("data"))
+                if sig and sig not in seen_so_far:
+                    seen_so_far.add(sig)
+                    before = ending(body["messages"][:at])
+                    source = next((i for i in reversed(range(idx)) if endings[i] == before), idx - 1)
+                    if idx > 0 and bodies[source][1].get("model"):
+                        mint_models[sig] = bodies[source][1]["model"]
+    last_on_model, deferred = {}, {}
     for idx, ((la, a), (lb, b)) in enumerate(zip(bodies, bodies[1:])):
         for lc, c in comp_after.get(idx, []):
             rc = diff_compaction_request(a, c)
@@ -1332,6 +1560,7 @@ def diff_conversation(captured, args, results):
             pending.append((lc, c))
         r = diff_pair(a, b, mint_models, compaction_requests=pending)
         pending_here = list(pending)
+        prompt_only = not ("messages" in r["sections"] or r["thinking_notes"] or r.get("reference_request"))
         if r.get("adopted_compaction"):
             # the adopted request and any older one are done with; a request captured after it stays pending. When no
             # captured request tied to this adoption, every pending one is older than the block and is dropped too.
@@ -1342,30 +1571,48 @@ def diff_conversation(captured, args, results):
             last_on_model[_model_key(a["model"])] = idx
         # on a switch pair with an edit, also compare against the last request that ran on the model now being
         # called: the prefix check judges a block against the prefix it was minted under, so a prompt or tool set
-        # that is the same on every request of that model is not reported by the API even though this pair differs
+        # that is the same on every request of that model keeps that model's own blocks valid even though this pair differs
         if (r.get("model_switch") and r["verdict"] == "mismatch" and _model_key(b.get("model")) in last_on_model
-                and not r.get("reference_request")):
+                and not r.get("reference_request") and (_predates_check(a["model"]) or not _predates_check(b["model"]))):
             # (when the pair's reference is a compaction request, its system/tools difference is against that request,
             # not the previous turn, so the per-model-prompt downgrade below does not apply)
             k = last_on_model[_model_key(b["model"])]
-            same = diff_pair(bodies[k][1], b, mint_models, compaction_requests=pending_here)
+            same = diff_pair(bodies[k][1], b, mint_models, compaction_requests=pending_here,
+                             sent_between=[body for _l, body in bodies[k + 1:idx + 1]])
             if not same.get("sections") and not same.get("thinking_notes"):
                 # The API judges each block against the request that produced it, not against the previous request.
                 # The last request on this model is an unchanged prefix of this one, so every block this model minted
-                # is replayed under the prefix it was minted with: the API reports nothing here. Downgrade the verdict
-                # and keep the previous-request difference as a note.
+                # is replayed under the prefix it was minted with; another model's blocks can still fail, so downgrade
+                # the verdict only when no new one follows the change.
                 r["same_model_prefix_unchanged"] = bodies[k][0]
                 r["previous_request_diff"] = header_line(r)
-                r["verdict"] = "match"
+                sigs = lambda body: {s for x in canon_messages(body.get("messages")) for _w, s in x["sigs"]}
+                checked = [m for m in r.get("thinking_blocks_minted_by_other_models", {}) if not (prompt_only and _predates_check(m))]
+                if not r["thinking_notes"] and not any(mint_models.get(s) in checked for s in sigs(b) - sigs(bodies[k][1])):
+                    r["verdict"] = "match"
                 r["thinking_blocks_that_would_fail"] = 0
                 r["first_failing_thinking_msg"] = None
                 r["notes"] = [n for n in r["notes"] if not n.startswith("model switch:")] + [
                     "differs from the previous request (%s), but that request ran on another model: against %s, the last request "
                     "that ran on %s, nothing the check compares has changed, so the blocks this model produced are replayed under the "
-                    "prefix they were minted with and the API reports nothing on this request (the other model's turns still lose "
-                    "this model's blocks through the model check, and blocks the other model produced are judged against its own "
-                    "requests, where that model records a prefix at all). A prompt or tool set that is a pure function of the model called "
-                    "is stable on each model's own turns; confirm with the probe." % (r["previous_request_diff"], bodies[k][0], b["model"])]
+                    "prefix they were minted with." % (r["previous_request_diff"], bodies[k][0], b["model"])]
+                if checked:
+                    r["notes"][-1] += (" The other model's blocks still fail the check if this model reads them and both models "
+                                       "run the prefix check; confirm with the probe.")
+        if r.get("model_switch") and r["verdict"] == "mismatch" and _predates_check(b["model"]) and not _predates_check(a["model"]):
+            lr, back = next(((l, x) for l, x in bodies[idx + 2:] if not _predates_check(x.get("model"))), (None, None))
+            between = [x for _l, x in bodies[idx + 1:]]
+            ahead = back and diff_pair(a, back, compaction_requests=pending_here, sent_between=between[:between.index(back)])
+            if ahead and ahead.get("thinking_blocks_that_would_fail"):
+                r["checked_at"] = {"request": lr, "model": back.get("model"), "changed": ahead.get("changed_validated") or "the prefix"}
+                deferred[lr] = diff_pair(a, back, mint_models, compaction_requests=pending_here)
+                deferred[lr]["notes"].insert(0, "compared with %s, the last request on a model that runs the prefix check" % la)
+            elif ahead and prompt_only and ahead["verdict"] == "match":
+                r.update(verdict="match", previous_request_diff=header_line(r), thinking_blocks_that_would_fail=0, first_failing_thinking_msg=None)
+                r["notes"] = [n for n in r["notes"] if not n.startswith("model switch:")] + [
+                    "differs from the previous request, but on the Claude API %s doesn't run the prefix check, and %s undoes the change." % (b["model"], lr)]
+        if r["verdict"] == "match":
+            r = deferred.get(lb, r)
         results.append({"from": la, "to": lb, **r})
         if not args.json:
             print_pair(la, lb, r)
