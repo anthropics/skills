@@ -62,8 +62,8 @@ Adapt criteria to the specific task. For example:
 For each output (A and B):
 
 1. **Score each criterion** on the rubric (1-5 scale)
-2. **Calculate dimension totals**: Content score, Structure score
-3. **Calculate overall score**: Average of dimension scores, scaled to 1-10
+2. **Average the criteria within each dimension** to get the content and structure scores.
+3. **Calculate the overall score** by adding the two unrounded dimension averages. Round only the values you report to one decimal place.
 
 ### Step 5: Check Assertions (if provided)
 
@@ -125,7 +125,7 @@ Write a JSON file with this structure:
       },
       "content_score": 2.7,
       "structure_score": 2.7,
-      "overall_score": 5.4
+      "overall_score": 5.3
     }
   },
   "output_quality": {
@@ -135,7 +135,7 @@ Write a JSON file with this structure:
       "weaknesses": ["Minor style inconsistency in header"]
     },
     "B": {
-      "score": 5,
+      "score": 5.3,
       "strengths": ["Readable output", "Correct basic structure"],
       "weaknesses": ["Missing date field", "Formatting inconsistencies", "Partial data extraction"]
     }
@@ -180,9 +180,9 @@ If no expectations were provided, omit the `expectation_results` field entirely.
   - **structure**: Scores for structure criteria (organization, formatting, usability)
   - **content_score**: Average of content criteria (1-5)
   - **structure_score**: Average of structure criteria (1-5)
-  - **overall_score**: Combined score scaled to 1-10
+  - **overall_score**: Sum of the unrounded content and structure averages, out of 10
 - **output_quality**: Summary quality assessment
-  - **score**: 1-10 rating (should match rubric overall_score)
+  - **score**: Copy of the corresponding rubric `overall_score`
   - **strengths**: List of positive aspects
   - **weaknesses**: List of issues or shortcomings
 - **expectation_results**: (Only if expectations provided)
