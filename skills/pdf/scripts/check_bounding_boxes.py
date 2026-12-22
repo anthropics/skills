@@ -63,3 +63,4 @@ if __name__ == "__main__":
         messages = get_bounding_box_messages(f)
     for msg in messages:
         print(msg)
+    sys.exit(1 if any(msg.startswith("FAILURE:") for msg in messages) else 0)
