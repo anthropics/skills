@@ -1314,7 +1314,8 @@
         html += "</ul></div>";
       }
 
-      container.innerHTML = html;
+      container.textContent = "";
+      container.insertAdjacentHTML("beforeend", html);
     }
 
     // ---- Start ----
