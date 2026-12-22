@@ -901,7 +901,10 @@
       html += '</ul>';
 
       html += '</div>';
-      content.innerHTML = html;
+      content.textContent = '';
+      const div = document.createElement('div');
+      div.innerHTML = html;
+      content.appendChild(div);
     }
 
     function toggleGrades() {
