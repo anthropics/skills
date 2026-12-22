@@ -1,6 +1,7 @@
 """Print each slide of a .pptx, .pptm, .potx or .ppsx as markdown under `<!-- Slide number: N -->`.
 
-Title, text, tables, chart data, picture alt text and speaker notes; shapes top to bottom.
+Title, text, tables, chart data, SmartArt text, picture alt text and speaker notes;
+shapes top to bottom.
 
 Usage: python slide_text.py deck.pptx
 """
@@ -10,7 +11,14 @@ import re
 import sys
 import zipfile
 
+from pptx.oxml import parse_xml
 from pptx.package import Package
+
+_A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+_DIAGRAM = "http://schemas.openxmlformats.org/drawingml/2006/diagram"
+_DGM = "{" + _DIAGRAM + "}"
+_MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
+_R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
 
 
 def _position(shape):
@@ -49,6 +57,21 @@ def _chart(chart) -> list[str]:
     return [heading, "", *_table(rows)]
 
 
+def _smartart(shape) -> list[str]:
+    rel_id = shape._element.find(f".//{_DGM}relIds").get(f"{_R}dm")
+    data = parse_xml(shape.part.related_part(rel_id).blob)
+    lines = ["### SmartArt"]
+    for point in data.iter(f"{_DGM}pt"):
+        if point.get("type", "node") in ("node", "asst"):
+            paragraphs = (
+                "".join(t.text or "" for t in p.iter(f"{_A}t")) for p in point.iter(f"{_A}p")
+            )
+            text = _one_line(" ".join(paragraphs))
+            if text:
+                lines.append("- " + text)
+    return lines
+
+
 def _shape(shape) -> list[str]:
     tag = shape._element.tag
     if tag.endswith("}grpSp"):
@@ -60,11 +83,31 @@ def _shape(shape) -> list[str]:
         return ["", *_table([[c.text for c in r.cells] for r in shape.table.rows]), ""]
     if getattr(shape, "has_chart", False):
         return ["", *_chart(shape.chart), ""]
+    if tag.endswith("}graphicFrame") and shape._element.graphicData_uri == _DIAGRAM:
+        return ["", *_smartart(shape), ""]
     if shape.has_text_frame and shape.text_frame.text.strip():
         text = shape.text_frame.text.replace("\v", "\n")
         is_title = shape.is_placeholder and shape.placeholder_format.idx == 0
         return ["# " + text.lstrip() if is_title else text]
     return []
+
+
+def _alternate_content(shapes) -> list:
+    """Shapes in mc:AlternateContent, which python-pptx skips: first mc:Choice, else mc:Fallback."""
+    members = []
+    try:
+        for wrapper in shapes._spTree.iterchildren(f"{_MC}AlternateContent"):
+            branch = wrapper.find(f"{_MC}Choice")
+            if branch is None:
+                branch = wrapper.find(f"{_MC}Fallback")
+            for element in branch if branch is not None else []:
+                try:
+                    members.append(shapes._shape_factory(element))
+                except Exception as e:
+                    members.append(e)
+    except Exception as e:
+        members.append(e)
+    return members
 
 
 def _members(shapes) -> list:
@@ -83,7 +126,7 @@ def _members(shapes) -> list:
 
 def _shapes(shapes) -> list[str]:
     lines = []
-    for shape in sorted(_members(shapes), key=_position):
+    for shape in sorted(_members(shapes) + _alternate_content(shapes), key=_position):
         try:
             if isinstance(shape, Exception):
                 raise shape
