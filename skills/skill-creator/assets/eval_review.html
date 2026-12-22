@@ -79,7 +79,10 @@
         if (group !== lastGroup) {
           const headerRow = document.createElement('tr');
           headerRow.className = 'section-header';
-          headerRow.innerHTML = `<td colspan="3">${item.should_trigger ? 'Should Trigger' : 'Should NOT Trigger'}</td>`;
+          const td = document.createElement('td');
+          td.colSpan = 3;
+          td.textContent = item.should_trigger ? 'Should Trigger' : 'Should NOT Trigger';
+          headerRow.appendChild(td);
           tbody.appendChild(headerRow);
           lastGroup = group;
         }
