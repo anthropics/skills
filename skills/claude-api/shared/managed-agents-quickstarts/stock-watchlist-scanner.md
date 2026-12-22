@@ -16,7 +16,7 @@ Reports what changed for each stock since the last close.
 name: Stock watchlist scanner
 description: Reports what changed for each stock since the last close.
 model:
-  id: claude-opus-5-5
+  id: claude-opus-5-6
   effort: medium
 multiagent:
   type: multiagent_20261001

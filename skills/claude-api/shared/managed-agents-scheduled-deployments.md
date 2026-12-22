@@ -11,6 +11,7 @@ A deployment bundles everything a session needs (agent, environment, optional fi
 - `agent` and `environment_id` are required - same shapes as `sessions.create` (see `shared/managed-agents-core.md`). A deployment targeting a **self-hosted** environment can attach `memory_store` resources (SDK worker required - `shared/managed-agents-self-hosted-sandboxes.md` § Memory stores); `file` and `github_repository` resources need a cloud environment. The Console deployment form doesn't offer memory stores for self-hosted environments - attach them via the API/SDK.
 - `initial_events` must contain at least one starting event - a `user.message` **or** a `user.define_outcome`. Same default as sessions: a scheduled run whose job is one deliverable (the weekly report, the compliance scan's findings file, a dataset) starts with `user.define_outcome` plus a drafted starter rubric (`shared/managed-agents-outcomes.md`); use `user.message` when the run is conversational or has no checkable output. A run whose work is changing records in outside systems (filing, escalating or closing tickets) also starts with `user.message`, since there is no artifact for the grader to score; a run that produces a report, a dataset or a PR keeps its outcome, even if it then emails or posts it. (A deployment's `initial_events` also accepts `system.message`, which a session's does not.)
 - `schedule` takes a cron `expression` and an IANA `timezone`. Minute-level granularity is the maximum.
+- `async_tools` (set it on new deployments): `{type: "enabled"}` gives each run's session async tools (`shared/managed-agents-async-tools.md`), which change how a client answers calls.
 
 ```bash
 curl -fsSL https://api.anthropic.com/v1/deployments \
@@ -23,6 +24,7 @@ curl -fsSL https://api.anthropic.com/v1/deployments \
   "name": "Weekly compliance scan",
   "agent": "$AGENT_ID",
   "environment_id": "$ENVIRONMENT_ID",
+  "async_tools": {"type": "enabled"},
   "initial_events": [
     {"type": "user.message", "content": [{"type": "text", "text": "Run the weekly compliance scan."}]}
   ],
@@ -40,6 +42,7 @@ deployment = client.beta.deployments.create(
     name="Weekly compliance scan",
     agent=agent.id,
     environment_id=environment.id,
+    async_tools={"type": "enabled"},
     initial_events=[
         {
             "type": "user.message",
@@ -93,7 +96,7 @@ Deployment budget update semantics differ from a session's:
 
 ## Deployment runs
 
-Every trigger attempt - successful or not - writes a **deployment run** record (`drun_` prefix), so you can audit failures independent of the session lifecycle. A successful run carries the created `session_id`; follow that session via the event stream (`shared/managed-agents-events.md`) or webhooks (`shared/managed-agents-webhooks.md`) as usual. No client is attached when a run fires, so answer calls that pause for approval (`auto` with no determination, or `always_ask`, the MCP default) from a `session.status_idled` webhook handler, or the run waits indefinitely. A failed run carries an `error` whose `type` explains why session creation was rejected.
+Every trigger attempt - successful or not - writes a **deployment run** record (`drun_` prefix), so you can audit failures independent of the session lifecycle. A successful run carries the created `session_id`; follow that session via the event stream (`shared/managed-agents-events.md`) or webhooks (`shared/managed-agents-webhooks.md`) as usual. No client is attached when a run fires, so answer calls that pause for approval (`auto` with no determination, or `always_ask`, the MCP default) from a `session.status_idled` webhook handler, or the run waits indefinitely. With async tools that webhook might not fire for such a call, so also list the events of `running` sessions (`shared/managed-agents-async-tools.md`). A failed run carries an `error` whose `type` explains why session creation was rejected.
 
 ```python
 # All runs for a deployment
@@ -114,7 +117,7 @@ for await (const run of client.beta.deploymentRuns.list({
 }
 ```
 
-Raw HTTP: `GET /v1/deployment_runs?deployment_id=...&has_error=true`. To retrieve a single run by ID, `GET /v1/deployment_runs/{deployment_run_id}` (SDK: `client.beta.deployment_runs.retrieve(run_id)`) - a `deployment_run.*` webhook event carries the run ID as its `data.id`.
+Raw HTTP: `GET /v1/deployment_runs?deployment_id=...&has_error=true`. To retrieve a single run by ID, `GET /v1/deployment_runs/{deployment_run_id}` (SDK: `client.beta.deployment_runs.retrieve(run_id)`) - a `deployment_run.*` webhook event carries the run ID as its `data.deployment_run_id`.
 
 A failed run looks like:
 
@@ -150,6 +153,7 @@ Raw HTTP: `POST /v1/deployments/{deployment_id}/pause` (likewise `/unpause`, `/a
 - **Rate-limited:** recorded immediately as a `session_rate_limited_error` run, **no retry** - the schedule simply tries again at the next occurrence. (Rate limits on API calls *inside* a session are handled by the session itself.)
 - **Archived subagent:** the next trigger records a failed run with `agent_archived_error` and pauses the deployment. Remove or replace the subagent when you update the agent, then update the deployment with the same agent ID in `agent` to move it to the agent's latest version (a deployment keeps its version even when the agent changes), then unpause.
 - **Other unrecoverable session-creation errors** (e.g. `environment_archived_error`, `vault_archived_error`, `vault_not_found_error`): the trigger records a failed run and **pauses the deployment**; `paused_reason.error.type` mirrors the run's `error.type`. Fix the referenced resource or update the deployment to use another one, then unpause.
+- **Async tools:** a run that can't have them fails with `session_creation_rejected_error`, and the deployment doesn't pause. If runs keep failing this way, update the deployment with `async_tools: {type: "disabled"}`.
 - **Agent archived:** the deployment is automatically **archived** (terminal) in the same operation. **Agent deleted:** the next scheduled trigger detects the missing agent and archives the deployment then. Either way no deployment run is recorded, and no further sessions are created.
 
 ## Manual runs

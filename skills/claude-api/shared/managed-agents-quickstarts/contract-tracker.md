@@ -15,7 +15,7 @@ Extracts clauses, sets deadline reminders, and tracks obligations in Asana when 
 ---
 name: Contract tracker
 description: Extracts clauses, sets deadline reminders, and tracks obligations in Asana when given a Box file ID or link.
-model: claude-opus-5-5
+model: claude-opus-5-6
 mcp_servers:
   - name: box
     type: url

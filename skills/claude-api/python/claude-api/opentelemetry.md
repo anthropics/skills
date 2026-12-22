@@ -18,7 +18,7 @@ trace.set_tracer_provider(provider)
 
 client = Anthropic()
 message = client.messages.create(
-    model="claude-opus-5-5",
+    model="claude-opus-5-6",
     max_tokens=1024,
     messages=[{"role": "user", "content": "Hello, Claude"}],
 )
@@ -40,7 +40,7 @@ quiet_client = Anthropic(open_telemetry=False)
 message = client.with_options(
     open_telemetry={**client.open_telemetry, "conversation_id": "conv_42"}
 ).messages.create(
-    model="claude-opus-5-5",
+    model="claude-opus-5-6",
     max_tokens=1024,
     messages=[{"role": "user", "content": "Hello, Claude"}],
 )

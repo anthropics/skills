@@ -18,6 +18,7 @@ You can collapse both calls into one by passing a single `user.define_outcome` i
 session = client.beta.sessions.create(
     agent=AGENT_ID,
     environment_id=ENVIRONMENT_ID,
+    async_tools={"type": "enabled"},
     title="Financial analysis on Costco",
 )
 
@@ -94,14 +95,14 @@ for ev in session.outcome_evaluations:
     print(f"{ev.outcome_id}: {ev.result}")  # outc_01a...: satisfied
 ```
 
-**Deliverables** - the agent writes to `/mnt/session/outputs/`. Once idle, fetch via the Files API with `scope_id=session.id`. This is the same session-outputs mechanism documented in `shared/managed-agents-environments.md` -> Session outputs (including the `managed-agents-2026-04-01` header that `files.list` needs for `scope_id`).
+**Deliverables** - the agent writes to `/mnt/session/outputs/` (not on self-hosted sandboxes, which have no such directory). Once idle, fetch via the Files API with `scope_id=session.id`. This is the same session-outputs mechanism documented in `shared/managed-agents-environments.md` -> Session outputs (including the `managed-agents-2026-04-01` header that `files.list` needs for `scope_id`).
 
 ---
 
 ## Interaction rules & pitfalls
 
 - **One outcome at a time.** Chain by sending the next `user.define_outcome` only after the previous one's terminal `span.outcome_evaluation_end` (`satisfied` / `max_iterations_reached` / `failed` / `interrupted`). The session retains history across chained outcomes.
-- **Steering is allowed but optional.** You *may* send `user.message` events mid-outcome to nudge direction, but the agent already knows to keep working until terminal - don't send "keep going" prompts. (Exceptions: a session waiting on you (`stop_reason: requires_action`) or paused at its budget (`budget_reached`) accepts only settle events - a steering `user.message`, or a chained `user.define_outcome`, is a 400 there; see `shared/managed-agents-events.md` § Reaching a session budget.)
+- **Steering is allowed but optional.** You *may* send `user.message` events mid-outcome to nudge direction, but the agent already knows to keep working until terminal - don't send "keep going" prompts. (Exceptions: a session waiting on you (`stop_reason: requires_action`) or paused at its budget (`budget_reached`) accepts only settle events - a steering `user.message`, or a chained `user.define_outcome`, is a 400 there; with async tools (`shared/managed-agents-async-tools.md`), the steering `user.message` is usually accepted at `requires_action`. See `shared/managed-agents-events.md` § Reaching a session budget.)
 - **`user.interrupt` pauses the current outcome** - it marks `result: "interrupted"` and leaves the session `idle`, ready for a new outcome or conversational turn. (Exception: sent while paused at the session budget, the interrupt is accepted and ignored and the outcome stays active - see `shared/managed-agents-events.md` § Reaching a session budget.)
 - **After terminal, the session is reusable** - continue conversationally or define a new outcome.
 - **Outcome != session-create field.** Don't put `outcome`, `rubric`, or `description` on `sessions.create()` - outcomes are always sent as a `user.define_outcome` event.

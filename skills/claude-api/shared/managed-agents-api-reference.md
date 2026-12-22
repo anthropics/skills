@@ -44,7 +44,7 @@ All resources are under the `beta` namespace. Python and TypeScript share identi
 
 **Agent shorthand:** `agent` on session create accepts three forms - a bare string (`agent="agent_abc123"`, latest version), a pinned reference `{type: "agent", id, version}`, or `{type: "agent_with_overrides", id, version?, model?, system?, tools?, mcp_servers?, skills?}` to override those fields for this session only (see `shared/managed-agents-core.md` -> Override agent configuration for a session).
 
-**Model shorthand:** `model` on agent create accepts either a bare string (`model="claude-opus-5-5"` - uses `standard` speed) or the full config object, which takes `speed`, `effort`, and `inference_geo` alongside `id`: `{id: "claude-opus-5-5", speed: "fast"}`, `{id: "claude-opus-5-5", effort: "high"}`, `{id: "claude-opus-5-5", inference_geo: "us"}`. `effort` accepts a level string (`low`/`medium`/`high`/`xhigh`/`max`) or `{type: "<level>"}`, and in a per-session `model` override it sets the session's effort level (the agent's own `effort` isn't carried over, and a `model` override without `effort` runs at that model's default effort level). `inference_geo` (`"us"` | `"global"`) pins the geography serving the agent's model requests, and is also applied in a per-session `model` override. See `shared/managed-agents-core.md` -> Effort on the agent model / Pinning inference geography. Note: in Managed Agents, `speed: "fast"` works on Claude Opus 5.5 (Claude API and Claude Models on Google Cloud (Anthropic managed)) and Claude Opus 5 (Claude API only); for Messages API requests and other platforms, see SKILL.md -> Fast Mode. Opus 4.7 and Opus 4.8 fast mode have been removed; `speed: "fast"` on either returns an error.
+**Model shorthand:** `model` on agent create accepts either a bare string (`model="claude-opus-5-6"` - uses `standard` speed) or the full config object, which takes `speed`, `effort`, and `inference_geo` alongside `id`: `{id: "claude-opus-5-5", speed: "fast"}`, `{id: "claude-opus-5-6", effort: "high"}`, `{id: "claude-opus-5-6", inference_geo: "us"}`. `effort` accepts a level string (`low`/`medium`/`high`/`xhigh`/`max`) or `{type: "<level>"}`, and in a per-session `model` override it sets the session's effort level (the agent's own `effort` isn't carried over, and a `model` override without `effort` runs at that model's default effort level). `inference_geo` (`"us"` | `"global"`) pins the geography serving the agent's model requests, and is also applied in a per-session `model` override. See `shared/managed-agents-core.md` -> Effort on the agent model / Pinning inference geography. Note: in Managed Agents, `speed: "fast"` works on Claude Opus 5.5 (Claude API and Claude Models on Google Cloud (Anthropic managed)) and Claude Opus 5 (Claude API only); for Messages API requests and other platforms, see SKILL.md -> Fast Mode. Opus 4.7 and Opus 4.8 fast mode have been removed; `speed: "fast"` on either returns an error.
 
 ---
 
@@ -137,7 +137,7 @@ Each trigger attempt (scheduled or manual) writes a `deployment_run` record (`dr
 | Method   | Path                                             | Operation        | Description                              |
 | -------- | ------------------------------------------------ | ---------------- | ---------------------------------------- |
 | `GET`    | `/v1/deployment_runs?deployment_id=...`          | ListDeploymentRuns | List runs for a deployment (paginated; filter failures with `has_error=true`) |
-| `GET`    | `/v1/deployment_runs/{deployment_run_id}`        | GetDeploymentRun   | Retrieve a single run by ID (a `deployment_run.*` webhook event carries this as `data.id`) |
+| `GET`    | `/v1/deployment_runs/{deployment_run_id}`        | GetDeploymentRun   | Retrieve a single run by ID (a `deployment_run.*` webhook event carries this as `data.deployment_run_id`) |
 
 ## Vaults
 
@@ -181,14 +181,14 @@ Workspace-scoped persistent memory that survives across sessions. Attach to a se
 
 ## Memories
 
-Individual text documents inside a store (<= 100KB each). `create` creates at a `path` and returns `409` (`memory_path_conflict_error`, with `conflicting_memory_id`) if the path is occupied; `update` mutates by `mem_...` ID (rename and/or content). Only `update` accepts a `precondition` (`{"type": "content_sha256", "content_sha256": ...}`) - on mismatch returns `409` (`memory_precondition_failed_error`). List endpoints accept `view: "basic"|"full"` (controls whether `content` is populated; `retrieve` defaults to `full`).
+Individual text documents inside a store (<= 100KB each). `create` creates at a `path` and returns `409` (with `conflicting_memory_id`) if the path is occupied; `update` mutates by `mem_...` ID (rename and/or content). Only `update` accepts a `precondition` (`{"type": "content_sha256", "content_sha256": ...}`) - on mismatch returns `409`. List endpoints accept `view: "basic"|"full"` (controls whether `content` is populated; `retrieve` defaults to `full`).
 
 | Method   | Path                                                              | Operation      | Description                              |
 | -------- | ----------------------------------------------------------------- | -------------- | ---------------------------------------- |
 | `GET`    | `/v1/memory_stores/{memory_store_id}/memories`                    | ListMemories   | Returns `Memory \| MemoryPrefix`; filter by `path_prefix`, `depth` |
-| `POST`   | `/v1/memory_stores/{memory_store_id}/memories`                    | CreateMemory   | Create at `path` (SDK: `memories.create`); `409 memory_path_conflict_error` if occupied |
+| `POST`   | `/v1/memory_stores/{memory_store_id}/memories`                    | CreateMemory   | Create at `path` (SDK: `memories.create`); `409` if occupied |
 | `GET`    | `/v1/memory_stores/{memory_store_id}/memories/{memory_id}`        | GetMemory      | Read one memory (defaults to `view="full"`) |
-| `POST`   | `/v1/memory_stores/{memory_store_id}/memories/{memory_id}`        | UpdateMemory   | Change `content`, `path`, or both by ID; optional `precondition` |
+| `PATCH`  | `/v1/memory_stores/{memory_store_id}/memories/{memory_id}`        | UpdateMemory   | Change `content`, `path`, or both by ID; optional `precondition` |
 | `DELETE` | `/v1/memory_stores/{memory_store_id}/memories/{memory_id}`        | DeleteMemory   | Delete (optional `expected_content_sha256`) |
 
 ## Memory Versions
@@ -235,7 +235,7 @@ Immutable per-mutation snapshots (`memver_...`) - the audit and rollback surface
 ```json
 {
   "name": "string (required, 1-256 chars)",
-  "model": "claude-opus-5-5 (required - bare string, or {id, speed?, effort?, inference_geo?} object)",
+  "model": "claude-opus-5-6 (required - bare string, or {id, speed?, effort?, inference_geo?} object)",
   "description": "string (optional, up to 2048 chars)",
   "system": "string (optional, up to 100,000 chars)",
   "tools": [
@@ -285,6 +285,7 @@ Immutable per-mutation snapshots (`memver_...`) - the audit and rollback surface
 {
   "agent": "agent_abc123 (required - string shorthand for latest version, or {type: \"agent\", id, version} object)",
   "environment_id": "env_abc123 (required)",
+  "async_tools": { "type": "enabled" },
   "title": "string (optional)",
   "resources": [
     {
@@ -341,6 +342,7 @@ Immutable per-mutation snapshots (`memver_...`) - the audit and rollback surface
   "name": "Weekly compliance scan",
   "agent": "agent_abc123 (required - same shapes as CreateSession)",
   "environment_id": "env_abc123 (required)",
+  "async_tools": { "type": "enabled" },
   "initial_events": [
     { "type": "user.message", "content": [{ "type": "text", "text": "Run the weekly compliance scan." }] }
   ],
@@ -372,7 +374,7 @@ Immutable per-mutation snapshots (`memver_...`) - the audit and rollback surface
 }
 ```
 
-> `system.message` events (append system-level context for this turn and later ones) use the same envelope with `type: "system.message"` - supported on Claude Fable 5.2, Claude Mythos 5.2, Claude Fable 5.1, Claude Mythos 5.1, Claude Fable 5, Claude Mythos 5, Claude Opus 5.5, Claude Opus 5, Claude Opus 4.8, Claude Sonnet 5.5, and Claude Haiku 5.5 (not Claude Sonnet 5), checked against the agent's *primary* model only; see `shared/managed-agents-events.md` § Adding system context mid-session.
+> `system.message` events (append system-level context for this turn and later ones) use the same envelope with `type: "system.message"` - supported on Claude Fable 5.2, Claude Mythos 5.2, Claude Fable 5.1, Claude Mythos 5.1, Claude Fable 5, Claude Mythos 5, Claude Opus 4.8 and later, Claude Sonnet 5.5 and later, and Claude Haiku 5.5 (not Claude Sonnet 5), checked against the agent's *primary* model only; see `shared/managed-agents-events.md` § Adding system context mid-session.
 
 ### Define Outcome Event
 
@@ -415,19 +417,19 @@ Managed Agents endpoints use the standard Anthropic API error format. Errors are
 }
 ```
 
-Include the `request_id` when reporting issues to Anthropic - it lets us trace the request end-to-end. The inner `error.type` is one of the following:
+Include the `request_id` when reporting issues to Anthropic - it lets us trace the request end-to-end. The inner `error.type` is usually one of the following:
 
 | Status | Error type | Description |
 |---|---|---|
-| 400 | `invalid_request_error` | The request was malformed or missing required parameters |
+| 400 | `invalid_request_error` | The request was malformed, missing required parameters, or not allowed in the resource's current state (e.g., sending events to an archived session) |
 | 401 | `authentication_error` | Invalid or missing API key |
 | 403 | `permission_error` | The API key doesn't have permission for this operation |
 | 404 | `not_found_error` | The requested resource doesn't exist |
 | 409 | `conflict_error` | The request conflicts with the resource's current state (e.g., updating an agent with a stale `version`) |
 | 413 | `request_too_large` | The request body exceeds the maximum allowed size |
-| 429 | `rate_limit_error` | Too many requests - check rate limit headers for retry timing |
+| 429 | `rate_limit_error` | Too many requests - the SDKs retry automatically |
 | 500 | `api_error` | An internal server error occurred |
-| 529 | `overloaded_error` | The service is temporarily overloaded - retry with backoff |
+| 529 | `overloaded_error` | The service is temporarily overloaded - the SDKs retry automatically |
 
 Detect a conflict by HTTP status 409, never by `message`, whose text can change.
 
@@ -447,7 +449,7 @@ Most Managed Agents list endpoints use the `page` / `next_page` cursor scheme:
 
 Every SDK exposes an auto-paginating iterator that follows `next_page`. In Python and TypeScript, iterate the list result directly; the other SDKs expose the iterator via a separate method (iterating the plain list result returns one page). SDK auto-pagination is **forward-only** - to go back a page, read `prev_page` from the response and pass it back as the `page` parameter yourself.
 
-> Warning: Some endpoints use a **different** cursor scheme: Message Batches, Files, Models, and several Admin API endpoints take `after_id`/`before_id` and return `has_more`/`first_id`/`last_id` instead of `page`/`next_page`. Some `page`-scheme endpoints (e.g. `GET /v1/skills`) also return a `has_more` boolean alongside `next_page`. Check the endpoint's reference page for its exact pagination fields.
+> Warning: Some endpoints use a **different** cursor scheme: Message Batches, Models, and several Admin API endpoints take `after_id`/`before_id` and return `has_more`/`first_id`/`last_id` instead of `page`/`next_page`. Some `page`-scheme endpoints also return a `has_more` boolean alongside `next_page`. Check the endpoint's reference page for its exact pagination fields.
 
 ---
 
@@ -463,4 +465,4 @@ Managed Agents endpoints have per-organization request-per-minute (RPM) limits, 
 
 Files and Skills endpoints use the standard tier-based [rate limits](https://platform.claude.com/docs/en/api/rate-limits).
 
-When a limit is exceeded the API returns `429` with a `rate_limit_error` (see [Error Handling](#error-handling) for the response envelope) and a `retry-after` header indicating how many seconds to wait before retrying. The Anthropic SDK reads this header and retries automatically.
+When a limit is exceeded the API returns `429` with a `rate_limit_error` (see [Error Handling](#error-handling) for the response envelope). The Anthropic SDK retries automatically.

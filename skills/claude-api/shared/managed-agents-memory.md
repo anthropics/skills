@@ -30,11 +30,11 @@ print(store.id)  # memstore_01Hx...
 
 Other SDKs: TypeScript `client.beta.memoryStores.create({...})`; Go `client.Beta.MemoryStores.New(ctx, ...)`. See `shared/managed-agents-api-reference.md` -> SDK Method Reference for the full per-language table.
 
-Stores support `retrieve` / `update` / `list` (with `include_archived`, `created_at_{gte,lte}` filters) / `delete` / **`archive`**. An archived store can't be attached to new sessions, its memories can't be created or updated, and the store itself can't be updated; no unarchive. Through the API you can still read and delete its memories, redact past versions, and delete the store. Existing session attachments continue, but the store rejects new memory writes.
+Stores support `retrieve` / `update` / `list` (with `include_archived`, `created_at_{gte,lte}` filters) / `delete` / **`archive`**. An archived store can't be attached to new sessions, its memories can't be created or updated, and the store itself can't be updated; no unarchive. Through the API you can still read and delete its memories, redact past versions, and delete the store. Sessions already attached to it keep reading, but their writes don't reach the store. Their file deletes fail on cloud sandboxes but reach the store from self-hosted ones, unless the worker's delete propagation setting stops them.
 
 ### Seed with content (optional)
 
-Pre-load reference material before any session runs. `memories.create` creates a memory at the given `path`; if a memory already exists there the call returns `409` (`memory_path_conflict_error`, with the `conflicting_memory_id`). The store ID is the first positional argument.
+Pre-load reference material before any session runs. `memories.create` creates a memory at the given `path`; if a memory already exists there the call returns `409` (with the `conflicting_memory_id`). The store ID is the first positional argument.
 
 ```python
 client.beta.memory_stores.memories.create(
@@ -109,8 +109,8 @@ print(mem.content)
 
 | Operation | Addressed by | Semantics |
 | --- | --- | --- |
-| `memories.create(store_id, path=..., content=...)` | **Path** | Create at `path`. `409` (`memory_path_conflict_error`, includes `conflicting_memory_id`) if the path is already occupied. |
-| `memories.update(mem_id, memory_store_id=..., path=..., content=...)` | **`mem_...` ID** | Mutate existing memory. Change `content`, `path` (rename), or both. Renaming onto an occupied path returns the same `409 memory_path_conflict_error`. |
+| `memories.create(store_id, path=..., content=...)` | **Path** | Create at `path`. `409` (includes `conflicting_memory_id`) if the path is already occupied. |
+| `memories.update(mem_id, memory_store_id=..., path=..., content=...)` | **`mem_...` ID** | Mutate existing memory. Change `content`, `path` (rename), or both. Renaming onto an occupied path returns the same `409`. |
 
 ```python
 mem = client.beta.memory_stores.memories.create(
@@ -128,7 +128,7 @@ client.beta.memory_stores.memories.update(
 
 ### Optimistic concurrency (precondition on `update`)
 
-`memories.update` accepts a `precondition` so you can read -> modify -> write back without clobbering a concurrent writer. The only supported type is `content_sha256`. On mismatch the API returns `409` (`memory_precondition_failed_error`) - re-read and retry against fresh state.
+`memories.update` accepts a `precondition` so you can read -> modify -> write back without clobbering a concurrent writer. The only supported type is `content_sha256`. On mismatch the API returns `409` - re-read and retry against fresh state.
 
 ```python
 client.beta.memory_stores.memories.update(
@@ -193,7 +193,7 @@ See `shared/managed-agents-api-reference.md` -> Memory Stores / Memories / Memor
 POST   /v1/memory_stores
 POST   /v1/memory_stores/{memory_store_id}/archive
 GET    /v1/memory_stores/{memory_store_id}/memories
-POST   /v1/memory_stores/{memory_store_id}/memories/{memory_id}
+PATCH  /v1/memory_stores/{memory_store_id}/memories/{memory_id}
 GET    /v1/memory_stores/{memory_store_id}/memory_versions
 POST   /v1/memory_stores/{memory_store_id}/memory_versions/{version_id}/redact
 ```

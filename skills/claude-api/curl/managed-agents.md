@@ -67,7 +67,7 @@ curl -X POST https://api.anthropic.com/v1/agents \
   "${HEADERS[@]}" \
   -d '{
     "name": "Coding Assistant",
-    "model": "claude-opus-5-5",
+    "model": "claude-opus-5-6",
     "tools": [
       {
         "type": "agent_toolset_20260401",
@@ -86,10 +86,11 @@ curl -X POST https://api.anthropic.com/v1/sessions \
   "${HEADERS[@]}" \
   -d '{
     "agent": { "type": "agent", "id": "agent_abc123", "version": 1 },
-    "environment_id": "env_abc123"
+    "environment_id": "env_abc123",
+    "async_tools": { "type": "enabled" }
   }'
 # -> { "id": "sesn_abc123", ... }
-# Trace: https://platform.claude.com/workspaces/default/sessions/sesn_abc123  (swap 'default' for your workspace ID if the API key is not in the Default workspace)
+# Trace: https://platform.claude.com/workspaces/default/agents/sessions/sesn_abc123  (swap 'default' for your workspace ID if the API key is not in the Default workspace)
 ```
 
 ### With system prompt, custom tools, and GitHub repo
@@ -100,7 +101,7 @@ curl -X POST https://api.anthropic.com/v1/agents \
   "${HEADERS[@]}" \
   -d '{
     "name": "Code Reviewer",
-    "model": "claude-opus-5-5",
+    "model": "claude-opus-5-6",
     "system": "You are a senior code reviewer. Be thorough and constructive.",
     "tools": [
       {
@@ -121,7 +122,8 @@ curl -X POST https://api.anthropic.com/v1/agents \
             "file_path": { "type": "string", "description": "Path to lint" }
           },
           "required": ["file_path"]
-        }
+        },
+        "permission_policy": { "type": "auto" }
       }
     ]
   }'
@@ -132,6 +134,7 @@ curl -X POST https://api.anthropic.com/v1/sessions \
   -d '{
     "agent": { "type": "agent", "id": "agent_abc123", "version": 1 },
     "environment_id": "env_abc123",
+    "async_tools": { "type": "enabled" },
     "title": "Code review session",
     "resources": [
       {
@@ -155,6 +158,7 @@ curl -X POST https://api.anthropic.com/v1/sessions \
   -d '{
     "agent": { "type": "agent", "id": "agent_abc123" },
     "environment_id": "env_abc123",
+    "async_tools": { "type": "enabled" },
     "budget": {
       "type": "limit",
       "max_list_cost": { "amount": "2500", "currency": "USD" }
@@ -234,7 +238,7 @@ curl "https://api.anthropic.com/v1/sessions/$SESSION_ID/events?page=page_abc123"
 
 ## Provide Custom Tool Result
 
-When the agent calls a custom tool, send the result back:
+When the agent calls a custom tool and the call is allowed (`shared/managed-agents-tools.md` § Custom Tools), run the tool and send the result back:
 
 ```bash
 curl -X POST https://api.anthropic.com/v1/sessions/$SESSION_ID/events \
@@ -254,7 +258,7 @@ curl -X POST https://api.anthropic.com/v1/sessions/$SESSION_ID/events \
 
 ## Confirm a Paused Tool Call
 
-An `agent.tool_use` / `agent.mcp_tool_use` event with `"evaluated_permission": "ask"` (`always_ask`, or `auto` with no determination) waits until you answer it. Send that event's `id` as `tool_use_id`, with `result` `allow` or `deny`. Ask a person or apply your own rule; deny when unattended:
+An `agent.tool_use` / `agent.mcp_tool_use` / `agent.custom_tool_use` event with `"evaluated_permission": "ask"` (`always_ask`, or `auto` with no determination) waits until you answer it. Send that event's `id` as `tool_use_id`, with `result` `allow` or `deny`. Ask a person or apply your own rule; deny when unattended. A custom tool's call that you allow is still yours to run (`shared/managed-agents-tools.md` § Custom Tools):
 
 ```bash
 curl -X POST https://api.anthropic.com/v1/sessions/$SESSION_ID/events \
@@ -363,7 +367,7 @@ curl -X POST https://api.anthropic.com/v1/agents \
   "${HEADERS[@]}" \
   -d '{
     "name": "MCP Agent",
-    "model": "claude-opus-5-5",
+    "model": "claude-opus-5-6",
     "mcp_servers": [
       { "type": "url", "name": "my-tools", "url": "https://my-mcp-server.example.com/sse" }
     ],
@@ -386,6 +390,7 @@ curl -X POST https://api.anthropic.com/v1/sessions \
   -d '{
     "agent": "agent_abc123",
     "environment_id": "env_abc123",
+    "async_tools": { "type": "enabled" },
     "vault_ids": ["vlt_abc123"]
   }'
 ```
@@ -401,7 +406,7 @@ curl -X POST https://api.anthropic.com/v1/agents \
   "${HEADERS[@]}" \
   -d '{
     "name": "Restricted Agent",
-    "model": "claude-opus-5-5",
+    "model": "claude-opus-5-6",
     "tools": [
       {
         "type": "agent_toolset_20260401",

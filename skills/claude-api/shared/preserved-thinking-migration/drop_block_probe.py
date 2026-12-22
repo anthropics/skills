@@ -5,7 +5,7 @@ preserved thinking controls turned on, and report what the API drops and why.
 Dependency-free (Python 3.8+, urllib only). Credentials come from the environment:
 ANTHROPIC_API_KEY (sent as x-api-key) or ANTHROPIC_AUTH_TOKEN (sent as "Authorization: Bearer ...";
 for example the short-lived token an OAuth login provides). When both are set only the token is
-sent -- the API expects one credential for each request. This script does not print a credential
+sent -- with both headers the API would use the key. This script does not print a credential
 itself. If a response repeats a credential of 8 or more characters as it was sent,
 "[credential not shown]" replaces it; a shorter, partial or re-encoded copy can still reach the
 terminal and the --json file.
@@ -244,7 +244,8 @@ def block_key(block, path):
 
 def digests(body):
     """Client-side digests of the compared parts: system, tools, and messages before each replayed
-    thinking block. Uses prefix_diff's canonical form when available."""
+    thinking block. Uses prefix_diff's canonical form when available; an added or dropped MCP tool list, which
+    prefix_diff ignores, moves the messages digest."""
     h = lambda s: hashlib.sha256(s.encode("utf-8")).hexdigest()[:16]
     if prefix_diff is not None:
         sysd = h(prefix_diff.fp(prefix_diff.canon_system(body.get("system"))))
@@ -253,11 +254,14 @@ def digests(body):
         raw_msgs, start = prefix_diff.from_compaction(body.get("messages"))   # the check restarts at the last compaction block
         msgs = prefix_diff.canon_messages(raw_msgs)
         before = []
-        acc = []
         for i, x in enumerate(msgs):
             if x["sigs"]:
-                before.append({"path": "messages.%d" % (i + (start or 0)), "digest": h(prefix_diff.fp(acc))})
-            acc.append(x["msg"])
+                at = x["sigs"][0][0]
+                front = {"msg": dict(x["msg"], content=[b for b in x["msg"]["content"] if prefix_diff.wire(b, 0) < at]),
+                         "listings": [entry for entry in x["listings"] if entry[1] < at]}
+                turns = [[prefix_diff.joined_turn(turn), [[key, tools] for y in turn for key, _w, tools in y["listings"]]]
+                         for turn in prefix_diff.turns(msgs[:i] + [front])]
+                before.append({"path": "messages.%d" % (i + (start or 0)), "digest": h(prefix_diff.fp(turns))})
         return {"system": sysd, "tools": toolsd, "messages_before_thinking": before}
     j = lambda o: json.dumps(o, sort_keys=True, separators=(",", ":"))
     return {"system": h(j(body.get("system"))), "tools": h(j(body.get("tools"))), "messages_before_thinking": []}
@@ -445,7 +449,7 @@ def header_safe(name, value):
 
 def read_credentials():
     """Credential headers from the environment, or None when neither variable has a value. Exactly
-    one header is sent: the API expects one credential for each request, so when
+    one header is sent: with x-api-key and Authorization together the API would use the key, so when
     both variables are set only the token is sent. Whitespace around a value is dropped; a value
     still unsafe to send ends the run."""
     # A .env file with Windows line endings leaves a CR on the value when sourced.
@@ -454,7 +458,7 @@ def read_credentials():
     if token:
         if key:
             sys.stderr.write("both ANTHROPIC_API_KEY and ANTHROPIC_AUTH_TOKEN are set; sending only the token"
-                             " (the API expects one credential for each request)\n")
+                             " (with both headers the API would use the key)\n")
         return {"authorization": "Bearer " + header_safe("ANTHROPIC_AUTH_TOKEN", token)}
     if key:
         return {"x-api-key": header_safe("ANTHROPIC_API_KEY", key)}
@@ -1103,7 +1107,7 @@ def main(argv=None):
     n_think = sum(count_thinking(b) for v in convs.values() for _, b, _h in v)
     n_tokens = sum(estimate_input_tokens(b) for v in convs.values() for _, b, _h in v)
     problems = validate(convs)
-    # the plan uses prepare() so the "will be sent" count and the shaping notes match the live run exactly
+    # the plan calls prepare() so its shaping notes have the same text as the live run's
     plan = []
     for v in convs.values():
         for label, b, _h in v:
@@ -1114,8 +1118,6 @@ def main(argv=None):
     n_tokens_send = sum(estimate_input_tokens(b) for _l, b, skip, _n in plan if not skip)
     shaping = {}
     for _l, _b, skip, notes in plan:
-        if skip:
-            continue
         for n in notes:
             shaping[n] = shaping.get(n, 0) + 1
     print("capture: %d conversation(s), %d request(s) of which %d replay thinking and will be sent, %d replayed thinking block(s) in total; mode=%s; betas=%s; base_url=%s"

@@ -60,7 +60,7 @@ runner := client.Beta.Messages.NewToolRunner(
     []anthropic.BetaTool{weatherTool},
     anthropic.BetaToolRunnerParams{
         BetaMessageNewParams: anthropic.BetaMessageNewParams{
-            Model:     "claude-opus-5-5",
+            Model:     "claude-opus-5-6",
             MaxTokens: 16000,
             Messages: []anthropic.BetaMessageParam{
                 anthropic.NewBetaUserMessage(anthropic.NewBetaTextBlock("What's the weather in Paris?")),
@@ -93,11 +93,41 @@ for _, block := range message.Content {
 - `RunToCompletion()` for simple one-shot usage
 - `All()` iterator for processing each message in the conversation
 - `NextMessage()` for step-by-step iteration
-- Streaming variant via `NewToolRunnerStreaming()` with `AllStreaming()`
+- Streaming variant via `NewToolRunnerStreaming()` with `AllStreaming()` (sample in `streaming.md`)
+- Resumes a `pause_turn` by itself, and doesn't run a tool call that `max_tokens` cut off
+- `AddTools(tool)` / `RemoveTools(tool)` change the tools mid-run (put `anthropic.AnthropicBetaInlineTools2026_09_15` in `Betas`)
+- `CompactBeforeNextTurn(anthropic.BetaCompactionConfigUnionParam{})` replaces the history with a summary (put `anthropic.AnthropicBetaCompact2026_09_04` in `Betas`)
+
+### Tools from an MCP Server
+
+The SDK turns an MCP server's tools into runner tools, so don't convert their schemas or results yourself. Run `go get github.com/anthropics/anthropic-sdk-go/v2/mcp` first. For a remote server that the API can reach, see MCP Connector below.
+
+```go
+import (
+    "github.com/anthropics/anthropic-sdk-go/v2/mcp"
+    mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+mcpClient := mcpsdk.NewClient(&mcpsdk.Implementation{Name: "my-app", Version: "1.0.0"}, nil)
+session, err := mcpClient.Connect(ctx, &mcpsdk.CommandTransport{Command: exec.Command("mcp-server")}, nil)
+if err != nil { log.Fatal(err) }
+defer session.Close() // keep it open until the runner is done
+
+var tools []anthropic.BetaTool
+for mcpTool, err := range session.Tools(ctx, nil) {
+    if err != nil { log.Fatal(err) }
+    tool, err := mcp.NewBetaTool(mcpTool, session)
+    if err != nil { log.Fatal(err) }
+    tools = append(tools, tool)
+}
+runner := client.Beta.Messages.NewToolRunner(tools, anthropic.BetaToolRunnerParams{BetaMessageNewParams: params, MaxIterations: 5})
+```
 
 ### Manual Loop
 
 Use a manual loop when a tool call needs a person's approval first, or for custom logging or conditional execution: define tools with `ToolParam`, check `StopReason`, execute tools yourself, and feed `tool_result` blocks back. Otherwise use the tool runner above. If you already use the tool runner, gate approvals in the tool's handler (Denying a Tool Call in the Tool Runner, below); to inspect or validate, step the runner with `NextMessage()`/`All()` and read each message (its public `Params` field lets you adjust the next request).
+
+Async tools need a manual loop, because the tool runner doesn't support them. Follow `shared/async-tools.md`, not the loop below.
 
 Derived from `anthropic-sdk-go/examples/tools/main.go`.
 
@@ -134,10 +164,9 @@ func main() {
         anthropic.NewUserMessage(anthropic.NewTextBlock("What is 2 + 3?")),
     }
 
-    pauses := 0
     for {
         resp, err := client.Messages.New(context.Background(), anthropic.MessageNewParams{
-            Model:     "claude-opus-5-5",
+            Model:     "claude-opus-5-6",
             MaxTokens: 16000,
             Messages:  messages,
             Tools:     tools,
@@ -150,35 +179,18 @@ func main() {
         //    resp.ToParam() converts Message -> MessageParam in one call.
         messages = append(messages, resp.ToParam())
 
-        // 3. Print any text. ContentBlockUnion is a flattened struct;
-        //    use block.AsAny() to get the actual variant.
-        for _, block := range resp.Content {
-            if text, ok := block.AsAny().(anthropic.TextBlock); ok {
-                fmt.Println(text.Text)
-            }
-        }
-
-        // Server-side tool hit its iteration limit: re-send to continue
-        // (once a response has a container, send its ID on every later request)
-        if resp.StopReason == anthropic.StopReasonPauseTurn {
-            pauses++
-            if pauses > 5 {
-                log.Fatal("turn still paused after 5 resumes")
-            }
-            continue
-        }
-        pauses = 0
-
-        // 4. Run tools only on tool_use: any other stop can cut a tool call off
-        if resp.StopReason != anthropic.StopReasonToolUse {
-            break
-        }
-
+        // 3. Walk content blocks. ContentBlockUnion is a flattened struct;
+        //    use block.AsAny().(type) to switch on the actual variant.
         toolResults := []anthropic.ContentBlockParamUnion{}
         for _, block := range resp.Content {
             switch variant := block.AsAny().(type) {
+            case anthropic.TextBlock:
+                fmt.Println(variant.Text)
             case anthropic.ToolUseBlock:
-                // 5. Parse the tool input. Use variant.JSON.Input.Raw() to get the
+                if resp.StopReason != anthropic.StopReasonToolUse {
+                    log.Fatalf("stopped early, not running tools: %s", resp.StopReason)
+                }
+                // 4. Parse the tool input. Use variant.JSON.Input.Raw() to get the
                 //    raw JSON - block.Input is json.RawMessage, not the parsed value.
                 var in struct {
                     A int `json:"a"`
@@ -188,15 +200,15 @@ func main() {
                     log.Fatal(err)
                 }
                 result := fmt.Sprintf("%d", in.A+in.B)
-                // 6. NewToolResultBlock(toolUseID, content, isError) builds the
+                // 5. NewToolResultBlock(toolUseID, content, isError) builds the
                 //    ContentBlockParamUnion for you. block.ID is the tool_use_id.
                 toolResults = append(toolResults,
                     anthropic.NewToolResultBlock(block.ID, result, false))
             }
         }
 
-        // Rare: a tool_use stop with no tool call. Don't send an empty user message.
-        if len(toolResults) == 0 {
+        // 6. Exit when Claude stops asking for tools
+        if resp.StopReason != anthropic.StopReasonToolUse {
             break
         }
 
@@ -237,7 +249,7 @@ Also available: `WebFetchTool20260318Param` (set `UseCache: anthropic.Bool(false
 
 ### Code Execution Results and Generated Files
 
-`CodeExecutionTool20260521Param` (non-beta, on `client.Messages.New`) returns `BashCodeExecutionToolResultBlock`; `b.Content` is a union, so check `b.Content.Type` first. Files Claude wrote are in `b.Content.Content`, one `FileID` each. When another tool in the request lists code execution in its `AllowedCallers` (as `web_search_20260209` and later do by default), the output can come back as a `CodeExecutionToolResultBlock` instead, with the same `Content.Stderr` / `ReturnCode`, and `Content.Stdout` unless the result is encrypted.
+`CodeExecutionTool20260521Param` (non-beta, on `client.Messages.New`) returns `BashCodeExecutionToolResultBlock`; `b.Content` is a union, so check `b.Content.Type` first. Files Claude wrote are in `b.Content.Content`, one `FileID` each. When another tool in the request lists code execution in its `AllowedCallers` (as `web_search_20260209` and later do by default), the output can come back as a `CodeExecutionToolResultBlock` instead, with the same `Content.Stdout` / `Stderr` / `ReturnCode`.
 
 ```go
 var fileIDs []string
@@ -255,17 +267,7 @@ for _, block := range response.Content {
             fmt.Println("error:", b.Content.ErrorCode)
         }
     case anthropic.CodeExecutionToolResultBlock:
-        switch b.Content.Type {
-        case "code_execution_result":
-            fmt.Println("stdout:", b.Content.Stdout, "exit:", b.Content.ReturnCode)
-        case "encrypted_code_execution_result": // no readable stdout
-            fmt.Println("encrypted output, exit:", b.Content.ReturnCode, "stderr:", b.Content.Stderr)
-        default:
-            fmt.Println("error:", b.Content.ErrorCode)
-        }
-        for _, output := range b.Content.Content {
-            fileIDs = append(fileIDs, output.FileID)
-        }
+        fmt.Println("stdout:", b.Content.Stdout)
     }
 }
 
@@ -298,7 +300,7 @@ skills := []anthropic.SkillParams{
 }
 
 response, err := client.Messages.New(ctx, anthropic.MessageNewParams{
-    Model:     "claude-opus-5-5",
+    Model:     "claude-opus-5-6",
     MaxTokens: 16000,
     Container: anthropic.MessageCreateParamsContainerUnion{
         OfContainers: &anthropic.ContainerParams{Skills: skills},
@@ -316,7 +318,7 @@ if err != nil {
 
 // Later request on the same container. response.Container.ID is "" when the response has none.
 next := anthropic.MessageNewParams{
-    Model:     "claude-opus-5-5",
+    Model:     "claude-opus-5-6",
     MaxTokens: 16000,
     Container: anthropic.MessageCreateParamsContainerUnion{
         OfContainers: &anthropic.ContainerParams{Skills: skills},
@@ -358,7 +360,7 @@ Needs both halves on `client.Beta.Messages.New`: `MCPServers` and a `BetaMCPTool
 
 ```go
 response, err := client.Beta.Messages.New(ctx, anthropic.BetaMessageNewParams{
-    Model:     "claude-opus-5-5",
+    Model:     "claude-opus-5-6",
     MaxTokens: 16000,
     Betas:     []anthropic.AnthropicBeta{anthropic.AnthropicBetaMCPClient2025_11_20},
     MCPServers: []anthropic.BetaRequestMCPServerURLDefinitionParam{
@@ -418,11 +420,11 @@ Server-side - no tool_result round-trip. The advisor model must be >= the execut
 
 ```go
 response, err := client.Beta.Messages.New(ctx, anthropic.BetaMessageNewParams{
-    Model:     "claude-sonnet-5-5", // executor
+    Model:     "claude-sonnet-5-6", // executor
     MaxTokens: 4096,
     Tools: []anthropic.BetaToolUnionParam{
         {OfAdvisorTool20260301: &anthropic.BetaAdvisorTool20260301Param{
-            Model: "claude-opus-5-5", // advisor
+            Model: "claude-opus-5-6", // advisor
         }},
     },
     Messages: []anthropic.BetaMessageParam{ /* ... */ },

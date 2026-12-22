@@ -41,7 +41,7 @@ $client = new Client(requestOptions: ['middleware' => [$workspaceMiddleware]]);
 
 ```php
 $response = $client->messages->raw->create([
-    'model' => 'claude-opus-5-5',
+    'model' => 'claude-opus-5-6',
     'maxTokens' => 1024,
     'messages' => [['role' => 'user', 'content' => 'Hello']],
 ]);
