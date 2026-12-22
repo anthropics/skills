@@ -19,6 +19,76 @@ import socket
 import time
 import sys
 import argparse
+import os
+import signal
+
+
+def start_server(cmd):
+    """Start a server command in its own process group.
+
+    ``shell=True`` means the child is a shell wrapping the real server, so
+    stopping only the shell leaves the server running. Putting the shell in
+    its own process group lets us signal the whole tree on cleanup.
+    """
+    kwargs = {}
+    if os.name == 'nt':
+        kwargs['creationflags'] = subprocess.CREATE_NEW_PROCESS_GROUP
+    else:
+        kwargs['start_new_session'] = True
+
+    process = subprocess.Popen(
+        cmd,
+        shell=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        **kwargs
+    )
+    # start_new_session makes the child the leader of a new process group,
+    # so its PID is also the PGID. Use it directly: getpgid() races with
+    # commands that exit immediately.
+    pgid = process.pid if os.name != 'nt' else None
+    return process, pgid
+
+
+def stop_server(process, pgid):
+    """Stop a server and all processes it spawned."""
+    if os.name == 'nt':
+        if process.poll() is None:
+            # The shell may have spawned the real server; /T kills the tree.
+            subprocess.run(
+                ['taskkill', '/F', '/T', '/PID', str(process.pid)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL
+            )
+            process.wait()
+        return
+
+    if pgid is None:
+        return
+
+    try:
+        os.killpg(pgid, signal.SIGTERM)
+    except ProcessLookupError:
+        return
+
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        pass
+
+    # The shell can exit while a child ignores SIGTERM. Check the group
+    # itself instead of trusting the shell's exit status.
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return
+
+    try:
+        os.killpg(pgid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    process.wait()
+
 
 def is_server_ready(port, timeout=30):
     """Wait for server to be ready by polling the port."""
@@ -66,13 +136,8 @@ def main():
             print(f"Starting server {i+1}/{len(servers)}: {server['cmd']}")
 
             # Use shell=True to support commands with cd and &&
-            process = subprocess.Popen(
-                server['cmd'],
-                shell=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE
-            )
-            server_processes.append(process)
+            process, pgid = start_server(server['cmd'])
+            server_processes.append((process, pgid))
 
             # Wait for this server to be ready
             print(f"Waiting for server on port {server['port']}...")
@@ -91,13 +156,8 @@ def main():
     finally:
         # Clean up all servers
         print(f"\nStopping {len(server_processes)} server(s)...")
-        for i, process in enumerate(server_processes):
-            try:
-                process.terminate()
-                process.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait()
+        for i, (process, pgid) in enumerate(server_processes):
+            stop_server(process, pgid)
             print(f"Server {i+1} stopped")
         print("All servers stopped")
 
