@@ -12,62 +12,37 @@
     {
       "name": "document-skills",
       "description": "Collection of document processing suite including Excel, Word, PowerPoint, and PDF capabilities",
-      "source": "./",
-      "strict": false,
-      "skills": [
-        "./skills/xlsx",
-        "./skills/docx",
-        "./skills/pptx",
-        "./skills/pdf"
-      ]
+      "source": "./plugins/document-skills",
+      "category": "productivity",
+      "keywords": ["docx", "xlsx", "pptx", "pdf", "documents", "office"]
     },
     {
       "name": "example-skills",
       "description": "Collection of example skills demonstrating various capabilities including skill creation, MCP building, visual design, algorithmic art, internal communications, web testing, artifact building, Slack GIFs, and theme styling",
-      "source": "./",
-      "strict": false,
-      "skills": [
-        "./skills/algorithmic-art",
-        "./skills/brand-guidelines",
-        "./skills/canvas-design",
-        "./skills/doc-coauthoring",
-        "./skills/frontend-design",
-        "./skills/internal-comms",
-        "./skills/mcp-builder",
-        "./skills/skill-creator",
-        "./skills/slack-gif-creator",
-        "./skills/theme-factory",
-        "./skills/web-artifacts-builder",
-        "./skills/webapp-testing"
-      ]
-    }
-    ,
+      "source": "./plugins/example-skills",
+      "category": "development",
+      "keywords": ["skills", "design", "mcp", "testing", "examples"]
+    },
     {
       "name": "claude-api",
       "description": "Claude API and SDK documentation skill for building LLM-powered applications",
-      "source": "./",
-      "strict": false,
-      "skills": [
-        "./skills/claude-api"
-      ]
+      "source": "./plugins/claude-api",
+      "category": "development",
+      "keywords": ["claude", "api", "sdk", "anthropic", "llm"]
     },
     {
       "name": "academy-guide",
       "description": "Recommends relevant Claude Academy courses, tutorials, and use cases when users ask how to use Claude",
-      "source": "./",
-      "strict": false,
-      "skills": [
-        "./skills/academy-guide"
-      ]
+      "source": "./plugins/academy-guide",
+      "category": "productivity",
+      "keywords": ["claude", "academy", "learning", "tutorials"]
     },
     {
       "name": "discernment-nudge",
       "description": "Appends two or three short follow-up questions after a substantive answer to help users check key facts, probe the reasoning, and notice missing context",
-      "source": "./",
-      "strict": false,
-      "skills": [
-        "./skills/discernment-nudge"
-      ]
+      "source": "./plugins/discernment-nudge",
+      "category": "productivity",
+      "keywords": ["discernment", "follow-up", "reasoning", "critical-thinking"]
     }
   ]
 }

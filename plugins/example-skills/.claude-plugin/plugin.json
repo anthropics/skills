@@ -1,0 +1,19 @@
+{
+  "name": "example-skills",
+  "version": "1.0.0",
+  "description": "Collection of example skills demonstrating various capabilities including skill creation, MCP building, visual design, algorithmic art, internal communications, web testing, artifact building, Slack GIFs, and theme styling",
+  "author": {
+    "name": "Anthropic"
+  },
+  "homepage": "https://github.com/anthropics/skills",
+  "repository": "https://github.com/anthropics/skills",
+  "license": "Apache-2.0",
+  "keywords": [
+    "skills",
+    "design",
+    "mcp",
+    "testing",
+    "examples"
+  ],
+  "icon": "./.claude-plugin/icon.png"
+}

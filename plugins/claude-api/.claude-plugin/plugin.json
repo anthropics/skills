@@ -1,0 +1,19 @@
+{
+  "name": "claude-api",
+  "version": "1.0.0",
+  "description": "Claude API and SDK documentation skill for building LLM-powered applications",
+  "author": {
+    "name": "Anthropic"
+  },
+  "homepage": "https://github.com/anthropics/skills",
+  "repository": "https://github.com/anthropics/skills",
+  "license": "Apache-2.0",
+  "keywords": [
+    "claude",
+    "api",
+    "sdk",
+    "anthropic",
+    "llm"
+  ],
+  "icon": "./.claude-plugin/icon.png"
+}

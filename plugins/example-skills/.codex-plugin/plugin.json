@@ -1,0 +1,36 @@
+{
+  "name": "example-skills",
+  "version": "1.0.0",
+  "description": "Collection of example skills demonstrating various capabilities including skill creation, MCP building, visual design, algorithmic art, internal communications, web testing, artifact building, Slack GIFs, and theme styling",
+  "author": {
+    "name": "Anthropic",
+    "url": "https://www.anthropic.com"
+  },
+  "homepage": "https://github.com/anthropics/skills",
+  "repository": "https://github.com/anthropics/skills",
+  "license": "Apache-2.0",
+  "keywords": [
+    "skills",
+    "design",
+    "mcp",
+    "testing",
+    "examples",
+    "agent-skills"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Example Skills",
+    "shortDescription": "Example Anthropic skills for design, MCP, testing, and more",
+    "longDescription": "Anthropic example skills covering creative work (algorithmic art, canvas design, brand guidelines, themes, Slack GIFs), technical tasks (MCP server building, web app testing, web artifacts), and enterprise workflows (internal comms, doc coauthoring, skill creation, frontend design).",
+    "category": "Coding",
+    "developerName": "Anthropic",
+    "websiteURL": "https://github.com/anthropics/skills",
+    "supportURL": "https://github.com/anthropics/skills/issues",
+    "logo": "./.codex-plugin/logo.png",
+    "defaultPrompt": [
+      "Create a skill for our team's deploy checklist.",
+      "Design a distinctive landing page hero.",
+      "Scaffold an MCP server for our internal API."
+    ]
+  }
+}
