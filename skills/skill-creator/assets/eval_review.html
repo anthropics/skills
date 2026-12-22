@@ -79,24 +79,51 @@
         if (group !== lastGroup) {
           const headerRow = document.createElement('tr');
           headerRow.className = 'section-header';
-          headerRow.innerHTML = `<td colspan="3">${item.should_trigger ? 'Should Trigger' : 'Should NOT Trigger'}</td>`;
+          const headerTd = document.createElement('td');
+          headerTd.colSpan = 3;
+          headerTd.textContent = item.should_trigger ? 'Should Trigger' : 'Should NOT Trigger';
+          headerRow.appendChild(headerTd);
           tbody.appendChild(headerRow);
           lastGroup = group;
         }
 
         const idx = item.origIdx;
         const tr = document.createElement('tr');
-        tr.innerHTML = `
-          <td><textarea class="query-input" onchange="updateQuery(${idx}, this.value)">${escapeHtml(item.query)}</textarea></td>
-          <td>
-            <label class="toggle">
-              <input type="checkbox" ${item.should_trigger ? 'checked' : ''} onchange="updateTrigger(${idx}, this.checked)">
-              <span class="slider"></span>
-            </label>
-            <span style="margin-left:8px;font-size:0.8rem;color:#b0aea5">${item.should_trigger ? 'Yes' : 'No'}</span>
-          </td>
-          <td><button class="btn-delete" onclick="deleteRow(${idx})">Delete</button></td>
-        `;
+        
+        const tdQuery = document.createElement('td');
+        const textarea = document.createElement('textarea');
+        textarea.className = 'query-input';
+        textarea.onchange = function() { updateQuery(idx, this.value); };
+        textarea.value = item.query;
+        tdQuery.appendChild(textarea);
+        tr.appendChild(tdQuery);
+
+        const tdToggle = document.createElement('td');
+        const label = document.createElement('label');
+        label.className = 'toggle';
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.checked = !!item.should_trigger;
+        checkbox.onchange = function() { updateTrigger(idx, this.checked); };
+        const slider = document.createElement('span');
+        slider.className = 'slider';
+        label.appendChild(checkbox);
+        label.appendChild(slider);
+        tdToggle.appendChild(label);
+
+        const labelYesNo = document.createElement('span');
+        labelYesNo.style.cssText = 'margin-left:8px;font-size:0.8rem;color:#b0aea5';
+        labelYesNo.textContent = item.should_trigger ? 'Yes' : 'No';
+        tdToggle.appendChild(labelYesNo);
+        tr.appendChild(tdToggle);
+
+        const tdAction = document.createElement('td');
+        const deleteBtn = document.createElement('button');
+        deleteBtn.className = 'btn-delete';
+        deleteBtn.onclick = function() { deleteRow(idx); };
+        deleteBtn.textContent = 'Delete';
+        tdAction.appendChild(deleteBtn);
+        tr.appendChild(tdAction);
         tbody.appendChild(tr);
       });
       updateSummary();
