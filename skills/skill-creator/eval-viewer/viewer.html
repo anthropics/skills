@@ -845,8 +845,10 @@
           }
 
           const htmlStr = XLSX.utils.sheet_to_html(ws, { editable: false });
+          const parser = new DOMParser();
+          const doc = parser.parseFromString(htmlStr, "text/html");
           const wrapper = document.createElement("div");
-          wrapper.innerHTML = htmlStr;
+          wrapper.appendChild(doc.body);
           container.appendChild(wrapper);
         }
       } catch (err) {
