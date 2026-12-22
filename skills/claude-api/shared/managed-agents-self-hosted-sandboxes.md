@@ -162,9 +162,10 @@ TypeScript: same shape with `client.beta.webhooks.unwrap(body, {headers})`, `cli
 | `ANTHROPIC_SESSION_ID` | `work.data.id` |
 | `ANTHROPIC_WORK_ID` | `work.id` |
 | `ANTHROPIC_ENVIRONMENT_ID` | `work.environment_id` |
-| `ANTHROPIC_ENVIRONMENT_KEY` | pass through |
 | `ANTHROPIC_BASE_URL` | pass through |
-| `ANTHROPIC_WORK_SECRET` | `work.secret` - the per-session credential the worker inside needs to mount memory stores. `ant beta:worker poll --on-work` does **not** set it for the spawned script; read it from the work-item JSON on stdin (`jq -r '.secret // empty'`) and pass it in. Only into the sandbox serving that session; never log it. |
+| `ANTHROPIC_WORK_SECRET` | `work.secret` - the per-session credential the worker inside uses, for memory stores too. `ant beta:worker poll --on-work` does **not** set it for the spawned script; read it from the work-item JSON on stdin (`jq -r '.secret // empty'`) and pass it in. Only into the sandbox serving that session; never log it. |
+
+Do **not** pass `ANTHROPIC_ENVIRONMENT_KEY` into the container: it gives access to every session in the environment. The worker runs on the secret alone (`ant` CLI 1.32.0, Python SDK 1.5.0, TypeScript SDK 0.125.0, Go SDK 1.72.0 or later). If its error asks for the environment key, check the version and the secret instead.
 
 Skip items where `work.data.type != "session"` when you dispatch containers yourself (`handle_item` does this check for you).
 
@@ -198,20 +199,20 @@ ANTHROPIC_WORK_SECRET="$(jq -r '.secret // empty')"
 export ANTHROPIC_WORK_SECRET
 exec docker run --rm \
   -e ANTHROPIC_SESSION_ID -e ANTHROPIC_WORK_ID -e ANTHROPIC_ENVIRONMENT_ID \
-  -e ANTHROPIC_ENVIRONMENT_KEY -e ANTHROPIC_BASE_URL -e ANTHROPIC_WORK_SECRET \
+  -e ANTHROPIC_BASE_URL -e ANTHROPIC_WORK_SECRET \
   my-sdk-worker-image
 ```
 
 The per-session entrypoint is a few lines - no arguments needed, `handle_item()` reads the forwarded `ANTHROPIC_*` vars including `ANTHROPIC_WORK_SECRET`; wire signals to cancellation so a stopped container still uploads:
 
 ```python
-import asyncio, contextlib, os, signal
+import asyncio, contextlib, signal
 from anthropic import AsyncAnthropic
 from anthropic.lib.environments import EnvironmentWorker
 
 
 async def main() -> None:
-    async with AsyncAnthropic(auth_token=os.environ["ANTHROPIC_ENVIRONMENT_KEY"]) as client:
+    async with AsyncAnthropic() as client:  # no credential here: the worker uses the work secret
         task = asyncio.create_task(EnvironmentWorker(client, workdir="/workspace").handle_item())
         loop = asyncio.get_running_loop()
         for signum in (signal.SIGINT, signal.SIGTERM):
@@ -232,9 +233,9 @@ The image needs a writable `/mnt/memory`; the memory directories need **not** be
 | Option | Python / TypeScript / Go | Behavior |
 |---|---|---|
 | Sync interval | `memory_sync_interval` (seconds) / `memorySyncIntervalMs` (ms) / `MemorySyncInterval` (duration) | Default 15 s, minimum 5 s. Shorter narrows the stale window at the cost of more memory-store requests. `None` / `null` / negative duration **disables memory support entirely** - stores are neither downloaded nor synced, and a session with stores attached runs without them even though its system prompt still describes them. Only disable on workers whose sessions never attach stores. While enabled, a work item that arrives without a `secret` for a session with stores **fails** rather than running memory-less. |
-| Delete propagation | `memory_sync_deletes` / `memorySyncDeletes` / `MemorySyncDeletes` | `"enabled"` (default - deletes from the store once a later sync confirms the file is still gone), `"log_only"` (same checks, only logs what it would delete - use to audit before trusting `enabled`), `"disabled"` (never deletes from the store). Go: `environments.MemorySyncDeletesEnabled` (zero value) / `LogOnly` / `Disabled`. Uploads/downloads are unaffected. |
+| Delete propagation | `memory_sync_deletions` / `memorySyncDeletions` / `MemorySyncDeletions` | `"enabled"` (default - deletes from the store once a later sync confirms the file is still gone), `"log_only"` (same checks, only logs what it would delete - use to audit before trusting `enabled`), `"disabled"` (never deletes from the store). Go: `environments.MemorySyncDeletionsEnabled` (zero value) / `LogOnly` / `Disabled`. Uploads/downloads are unaffected. |
 
-For example, sync every 10 s and only *log* would-be deletes: Python `EnvironmentWorker(client, environment_id=..., environment_key=..., workdir="/workspace", memory_sync_interval=10, memory_sync_deletes="log_only")`; TypeScript `new EnvironmentWorker({ client, environmentId, environmentKey, workdir: "/workspace", memorySyncIntervalMs: 10_000, memorySyncDeletes: "log_only" })`; Go `environments.EnvironmentWorkerOptions{..., MemorySyncInterval: 10 * time.Second, MemorySyncDeletes: environments.MemorySyncDeletesLogOnly}`.
+For example, sync every 10 s and only *log* would-be deletes: Python `EnvironmentWorker(client, environment_id=..., environment_key=..., workdir="/workspace", memory_sync_interval=10, memory_sync_deletions="log_only")`; TypeScript `new EnvironmentWorker({ client, environmentId, environmentKey, workdir: "/workspace", memorySyncIntervalMs: 10_000, memorySyncDeletions: "log_only" })`; Go `environments.EnvironmentWorkerOptions{..., MemorySyncInterval: 10 * time.Second, MemorySyncDeletions: environments.MemorySyncDeletionsLogOnly}`.
 
 **Read-only stores and conflicts.** For `access: "read_only"`, `write`/`edit` refuse changes under the directory (the only memory errors that reach the agent, as tool errors) and nothing uploads; the memory-store endpoints also reject writes made with the session's `secret`. `bash` edits aren't blocked locally - they never sync and the next remote change overwrites them. Conflicts resolve **in favor of the store**: if the agent changes a file that also changed remotely since the last sync, the worker keeps the store's version at the next sync, overwrites the local file, and logs a warning - `write`/`edit` still succeed and no error reaches the agent; it can re-read and re-apply.
 
@@ -278,7 +279,7 @@ These are **control-plane** calls - authenticate with `x-api-key` (not the envir
 |---|---|---|
 | `ANTHROPIC_ENVIRONMENT_KEY` | `sk-ant-oat01-...` | One environment's work queue. Generate in Console ("Generate environment key"). Pass as `auth_token=` / `authToken` on the client **and** as `environment_key=` / `environmentKey` on `EnvironmentWorker`. Store in a secrets manager; rotate on exposure. |
 | `ANTHROPIC_WEBHOOK_SIGNING_KEY` | `whsec_...` | Webhook signature verification (if using webhook-driven wake). The SDK reads this env var automatically for `client.beta.webhooks.unwrap()`. |
-| Work-item `secret` (`ANTHROPIC_WORK_SECRET`) | per-session, issued by Anthropic on the claimed work item | Posts that session's events and reads/writes the memory stores attached to it. You don't generate it; the in-process worker picks it up from the work item, and in the sandbox-per-session pattern you forward it into the sandbox yourself (or pass `work_secret=` / `workSecret` / `WorkSecret` explicitly). Treat like the environment key: only into the sandbox serving that session, never in images, shared volumes, or logs. |
+| Work-item `secret` (`ANTHROPIC_WORK_SECRET`) | per-session, issued by Anthropic on the claimed work item | Posts that session's events and reads/writes the memory stores attached to it. You don't generate it; the in-process worker picks it up from the work item, and in the sandbox-per-session pattern you forward it into the sandbox yourself (or pass `work_secret=` / `workSecret` / `WorkSecret` explicitly). Pass it only into the sandbox serving that session, never in images, shared volumes, or logs. |
 
 ## Security - what you own
 

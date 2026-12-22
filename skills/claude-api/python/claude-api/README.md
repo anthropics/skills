@@ -56,7 +56,7 @@ Since 1.0, `anthropic` is built on [`httpx2`](https://pypi.org/project/httpx2/),
 
 ### Retries
 
-The SDK retries when retrying can help, so you don't need a retry loop. Set `max_retries` (default 2) on the client or via `with_options()`; `max_retries=0` disables.
+The SDK auto-retries connection errors, 408, 409, 429, and >=500 with exponential backoff (default 2 retries). Set `max_retries` on the client or via `with_options()`; `max_retries=0` disables.
 
 ### Async performance (aiohttp backend)
 
@@ -292,8 +292,9 @@ except anthropic.PermissionDeniedError:
     print("API key lacks required permissions")
 except anthropic.NotFoundError:
     print("Invalid model or endpoint")
-except anthropic.RateLimitError:
-    print("Still rate limited after retries. Try again later.")
+except anthropic.RateLimitError as e:
+    retry_after = int(e.response.headers.get("retry-after", "60"))
+    print(f"Rate limited. Retry after {retry_after}s.")
 except anthropic.APIStatusError as e:
     if e.status_code >= 500:
         print(f"Server error ({e.status_code}). Retry later.")

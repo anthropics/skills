@@ -129,7 +129,9 @@ that had no description gets the line as its description, which can change wheth
 it. To compare cold with cached, give the same capture twice with --fresh A. The capture needs a
 cache breakpoint: check that B's cache read tokens are above zero, and expect A to pay a cache
 write on every request. The model reads the extra line, so check that output tokens and stop
-reasons match between A and B; if they don't, read only "started" and "first block".
+reasons match between A and B; if they don't, read only "started" and "first block". A capture that
+replays thinking blocks is refused, because a new line before them can make the API reject or drop
+them: capture the first request of a conversation instead.
 
 Timing discipline (see shared/latency-optimization/measuring.md): the first --warmup requests of
 each capture (default 1) are warm-ups and are left out of the summary (they usually pay a cache
@@ -168,6 +170,7 @@ import json
 import os
 import random
 import re
+import select
 import socket
 import ssl
 import sys
@@ -416,6 +419,11 @@ def with_fresh_line(body):
     """A copy of the request with one new unique line at the earliest place in the prompt that takes
     text, so the request is a prompt the API hasn't seen. Tools come before the system prompt, and
     the system prompt before the messages."""
+    for message in body.get("messages") or []:
+        content = message.get("content") if isinstance(message, dict) else None
+        if isinstance(content, list) and any(as_dict(b).get("type") in ("thinking", "redacted_thinking") for b in content):
+            raise ValueError("--fresh can't be used: the messages replay thinking blocks, and a new line before them can make the "
+                             "API reject or drop those blocks; capture the first request of a conversation instead")
     line = "latency probe request %s" % uuid.uuid4().hex
     body = dict(body)
     tools = body.get("tools") or []
@@ -515,21 +523,31 @@ class Connection:
         status = within(4 * self.connect_timeout, get)
         return time.monotonic() - t0, status
 
+    def _stale(self):
+        """Whether the kept-alive connection can't be reused. Nothing is due on an idle connection,
+        so one with something to read was closed by the server or is out of step."""
+        sock = self.conn.sock
+        if sock is None:
+            return True   # http.client closed it after a reply that ended the connection
+        try:
+            if hasattr(select, "poll"):   # select() can't take a file descriptor of 1024 or more
+                poller = select.poll()
+                poller.register(sock, select.POLLIN)
+                return bool(poller.poll(0))
+            return bool(select.select([sock], [], [], 0)[0])
+        except (OSError, ValueError):
+            return True
+
     def post_stream(self, path, data, headers):
-        """Send the request and return the open response. Reconnects once if the kept-alive
-        connection was closed by the server."""
-        for attempt in (1, 2):
-            if self.conn is not None and self.conn.sock is None:
-                self.conn = None   # http.client closed it after a reply that ended the connection: reopen with this script's timeouts
-            if self.conn is None:
-                self.conn = within(3 * self.connect_timeout, self._open)
-            try:
-                self.conn.request("POST", self.prefix + path, body=data, headers=headers)
-                return self.conn.getresponse()
-            except (http.client.RemoteDisconnected, BrokenPipeError, ConnectionResetError):
-                self.close()
-                if attempt == 2:
-                    raise
+        """Send the request once and return the open response. A kept-alive connection the server
+        has closed is replaced before sending. Nothing is resent here: once a request may have
+        reached the server it may be billed, so run_one records the failure and decides."""
+        if self.conn is not None and self._stale():
+            self.close()
+        if self.conn is None:
+            self.conn = within(3 * self.connect_timeout, self._open)
+        self.conn.request("POST", self.prefix + path, body=data, headers=headers)
+        return self.conn.getresponse()
 
     def close(self):
         if self.conn is not None:
@@ -651,7 +669,7 @@ def timed_request(conn, body, betas, creds, version):
                 # only these two are worth a retry; any other error in the stream stops the run, as a 400 does
                 rec["status"] = {"overloaded_error": 529, "api_error": 500}.get(rec["error_type"], 400)
         # Before Python 3.11, readline alone doesn't mark a body framed by Content-Length as finished,
-        # and the next request on this connection would then be sent twice.
+        # and the next request on this connection would then fail.
         try:
             resp.read()
         except (OSError, http.client.HTTPException):

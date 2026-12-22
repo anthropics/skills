@@ -89,14 +89,12 @@ The runner's `tools` array accepts raw server-tool definitions (`web_search_2026
 **`pause_turn`:** a long-running server-tool turn can stop with `stop_reason: "pause_turn"`. From `@anthropic-ai/sdk` 0.121.0 the runner sends a paused turn back by itself so the server continues it. Earlier releases end the loop on a paused turn and return it as the final message, with no error; upgrade, or use the manual loop below, which handles `pause_turn` explicitly.
 
 ```typescript
-const params = {
+const runner = client.beta.messages.toolRunner({
   model: "claude-opus-5-6",
   max_tokens: 16000,
   tools: [getWeather, { type: "web_search_20260318", name: "web_search", max_uses: 5 }],
   messages: [{ role: "user", content: "Compare this week's forecasts for Paris across two sources" }],
-} satisfies Anthropic.Beta.Messages.BetaToolRunnerParams;
-
-const runner = client.beta.messages.toolRunner(params);
+});
 const finalMessage = await runner.runUntilDone(); // resumes paused turns itself (0.121.0 and later)
 ```
 
@@ -160,7 +158,8 @@ while (true) {
     messages: messages,
   });
 
-  if (response.stop_reason === "end_turn") break;
+  // Run tools only on tool_use: any other stop can cut a tool call off
+  if (response.stop_reason !== "tool_use" && response.stop_reason !== "pause_turn") break;
 
   // Server-side tool hit iteration limit; append assistant turn and re-send to continue
   // (once a response has a `container`, send its ID on every later request)
@@ -169,12 +168,11 @@ while (true) {
     continue;
   }
 
-  // Any other stop (max_tokens, refusal, schema_enforcement_failed) can leave calls that must not run
-  if (response.stop_reason !== "tool_use") throw new Error(`stopped early: ${response.stop_reason}`);
-
   const toolUseBlocks = response.content.filter(
     (b): b is Anthropic.ToolUseBlock => b.type === "tool_use",
   );
+
+  if (toolUseBlocks.length === 0) break; // rare: a tool_use stop with no tool call
 
   messages.push({ role: "assistant", content: response.content });
 
@@ -194,7 +192,7 @@ while (true) {
 
 ### Streaming Manual Loop
 
-Use `client.messages.stream()` + `finalMessage()` instead of `.create()` when you need streaming within a manual loop. Text deltas are streamed on each iteration; `finalMessage()` collects the complete `Message` so you can inspect `stop_reason` and extract tool-use blocks. Set `eager_input_streaming: true` on each tool so large inputs stream as generated; the server then no longer validates them, so validate each parsed input against the tool's schema before running it, run tools only when `stop_reason` is `tool_use`, and retry the SDK's JSON error, rethrowing API errors (`shared/tool-use-concepts.md` -> Eager input streaming). Schema validation is not path validation: the model-supplied `path` is untrusted output, so confine it to a project root before writing (the text-editor security note in the same file):
+Use `client.messages.stream()` + `finalMessage()` instead of `.create()` when you need streaming within a manual loop. Text deltas are streamed on each iteration; `finalMessage()` collects the complete `Message` so you can inspect `stop_reason` and extract tool-use blocks. Set `eager_input_streaming: true` on each tool so large inputs stream as generated; the server then no longer validates them, so validate each parsed input against the tool's schema before running it, run tools only when `stop_reason` is `tool_use` (resume `pause_turn` without running any), and retry the SDK's JSON error, rethrowing API errors (`shared/tool-use-concepts.md` -> Eager input streaming). Schema validation is not path validation: the model-supplied `path` is untrusted output, so confine it to a project root before writing (the text-editor security note in the same file):
 
 ```typescript
 import Anthropic from "@anthropic-ai/sdk";
@@ -502,11 +500,14 @@ const OUTPUT_DIR = "./claude_outputs";
 await fs.promises.mkdir(OUTPUT_DIR, { recursive: true });
 
 for (const block of response.content) {
-  if (block.type === "bash_code_execution_tool_result") {
+  if (
+    block.type === "bash_code_execution_tool_result" ||
+    block.type === "code_execution_tool_result"
+  ) {
     const result = block.content;
-    if (result.type === "bash_code_execution_result" && result.content) {
+    if ("content" in result) { // errors have no content
       for (const fileRef of result.content) {
-        if (fileRef.type === "bash_code_execution_output") {
+        if (fileRef.file_id) {
           const metadata = await client.files.retrieveMetadata(
             fileRef.file_id,
           );
@@ -537,7 +538,7 @@ const response1 = await client.messages.create({
   messages: [
     {
       role: "user",
-      content: "Install tabulate and create data.json with sample user data",
+      content: "Create data.json with sample user data",
     },
   ],
   tools: [{ type: "code_execution_20260120", name: "code_execution" }],

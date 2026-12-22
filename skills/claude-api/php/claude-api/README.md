@@ -168,12 +168,12 @@ if ($message->stopReason === 'refusal' && $message->stopDetails !== null) {
 
 ## Error Type
 
-`APIStatusException` exposes `getType()` (1.5.0+) for programmatic error classification:
+`APIStatusException` exposes a `->type` property for programmatic error classification:
 
 ```php
 try {
     $client->messages->create(...);
 } catch (\Anthropic\Core\Exceptions\APIStatusException $e) {
-    echo $e->getType();  // "rate_limit_error", "overloaded_error", etc.
+    echo $e->type?->value;  // "rate_limit_error", "overloaded_error", etc.
 }
 ```

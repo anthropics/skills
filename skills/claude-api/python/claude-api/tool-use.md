@@ -62,7 +62,7 @@ For async usage, use `@beta_async_tool` with `async def` functions. That is Pyth
 @beta_tool
 def send_email(to: str, body: str) -> str:
     """Send an email."""
-    if not user_approved(to):
+    if not user_approved(to, body):  # show the person everything that will be sent
         return "user declined"
     deliver(to, body)
     return "sent"
@@ -194,8 +194,8 @@ while True:
         messages=messages
     )
 
-    # If Claude is done (no more tool calls), break
-    if response.stop_reason == "end_turn":
+    # Run tools only on tool_use: any other stop can cut a tool call off
+    if response.stop_reason not in ("tool_use", "pause_turn"):
         break
 
     # Server-side tool hit iteration limit; append the paused turn and re-send to continue
@@ -204,12 +204,12 @@ while True:
         messages.append({"role": "assistant", "content": response.content})
         continue
 
-    # Any other stop (max_tokens, refusal, schema_enforcement_failed) can leave calls that must not run
-    if response.stop_reason != "tool_use":
-        raise RuntimeError(f"stopped early: {response.stop_reason}")
-
     # Extract tool use blocks from the response
     tool_use_blocks = [b for b in response.content if b.type == "tool_use"]
+
+    # Rare: a tool_use stop with no tool call. Don't send an empty user message.
+    if not tool_use_blocks:
+        break
 
     # Append assistant's response (including tool_use blocks)
     messages.append({"role": "assistant", "content": response.content})
@@ -228,7 +228,7 @@ while True:
     messages.append({"role": "user", "content": tool_results})
 
 # Final response text
-final_text = next(b.text for b in response.content if b.type == "text")
+final_text = "".join(b.text for b in response.content if b.type == "text")
 ```
 
 ---
@@ -356,8 +356,9 @@ response = client.messages.create(
 for block in response.content:
     if block.type == "text":
         print(block.text)
-    elif block.type == "bash_code_execution_tool_result":
-        print(f"stdout: {block.content.stdout}")
+    elif block.type in ("bash_code_execution_tool_result", "code_execution_tool_result"):
+        # Errors and encrypted results have no stdout
+        print(f"stdout: {getattr(block.content, 'stdout', None)}")
 ```
 
 ### Upload Files for Analysis
@@ -392,11 +393,11 @@ OUTPUT_DIR = "./claude_outputs"
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
 for block in response.content:
-    if block.type == "bash_code_execution_tool_result":
+    if block.type in ("bash_code_execution_tool_result", "code_execution_tool_result"):
         result = block.content
-        if result.type == "bash_code_execution_result" and result.content:
+        if not result.type.endswith("_error"):
             for file_ref in result.content:
-                if file_ref.type == "bash_code_execution_output":
+                if file_ref.file_id:
                     metadata = client.files.retrieve_metadata(file_ref.file_id)
                     file_content = client.files.download(file_ref.file_id)
                     # Use basename to prevent path traversal; validate result
@@ -416,7 +417,7 @@ for block in response.content:
 response1 = client.messages.create(
     model="claude-opus-5-6",
     max_tokens=16000,
-    messages=[{"role": "user", "content": "Install tabulate and create data.json with sample data"}],
+    messages=[{"role": "user", "content": "Create data.json with sample data"}],
     tools=[{"type": "code_execution_20260120", "name": "code_execution"}]
 )
 
@@ -441,9 +442,11 @@ for block in response.content:
         print(block.text)  # Claude's explanation
     elif block.type == "server_tool_use":
         print(f"Running: {block.name} - {block.input}")  # What Claude is doing
-    elif block.type == "bash_code_execution_tool_result":
+    elif block.type in ("bash_code_execution_tool_result", "code_execution_tool_result"):
         result = block.content
-        if result.type == "bash_code_execution_result":
+        if result.type == "encrypted_code_execution_result":
+            print(f"Encrypted output, exit code {result.return_code}: {result.stderr}")  # no readable stdout
+        elif not result.type.endswith("_error"):
             if result.return_code == 0:
                 print(f"Output: {result.stdout}")
             else:

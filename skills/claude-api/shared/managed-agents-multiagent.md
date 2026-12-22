@@ -168,7 +168,7 @@ The coordinator's thread receives delegation tools for working the roster: `list
 
 A change of type replaces the whole block, so a member you leave out takes its default; existing sessions keep the old block.
 
-**If creating or updating an agent fails with 400 `multiagent.type: must be "coordinator"`**, the beta header the code sends doesn't accept the newer type (research-preview and frontier headers don't). **If it fails with `Extra inputs are not permitted` on the `multiagent` field itself** (not on an entry inside it), the organization doesn't have the newer type yet. In either case, don't drop or swap a beta header the code sends: a frontier header can't be swapped for the standard one, and a research-preview header turns on other features. Keep an existing `coordinator` block, or write that form for a new agent (`agents`: 1-20 entries, at most one advisor entry), and tell the user that the newer type needs the standard `managed-agents-2026-04-01` header and access for their organization.
+On Amazon Bedrock, `multiagent` takes only the `coordinator` type (`{"type": "coordinator", "agents": [...]}`), and advisor models are not available. Elsewhere, `multiagent_20261001` needs the `managed-agents-2026-04-01` beta header. If the API rejects the type, show the user the error, and don't change the beta headers the code sends.
 
 ---
 

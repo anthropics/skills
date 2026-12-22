@@ -27,7 +27,8 @@ Two independent sources. Each works alone; together the API's spans nest under t
 
 | What you get | SDK tracing | API tracing |
 |---|---|---|
-| Messages API and Message Batches API requests | Yes | Yes |
+| Messages API requests | Yes | Yes |
+| Message Batches methods and token counting | Yes | No |
 | Sessions API (Managed Agents) requests | Yes | Yes |
 | Token usage | Yes | Yes |
 | Each model request inside one API request | No | Yes |
@@ -63,7 +64,7 @@ Things to tell the user before they turn Full content on:
 **Content limits.** Each span has a content limit. Over it, the SDK or the API shortens the content and sets `anthropic.content.truncated` to `true`. On a request's span the system prompt and the **earliest** messages are removed first, so the latest messages are kept; on a tool span, whole blocks are removed from the end of the result.
 
 - Default: 0.75 MB per span, in the SDK and for a **Custom** destination in the Console. That fits a request filling a 200k-token context window with English text while staying under the 1 MB request limits common in backends and proxies. A request that fills a 1M-token window is about 4 MB, so the default truncates it.
-- For a listed backend, the Console pre-fills **Maximum content size** with a size that backend accepts. Over the Admin API nothing is pre-filled, so set `traces.max_content_bytes` from the table in "Add a destination with the Admin API". With no value, the API sends up to 8 MiB per span.
+- For a listed backend, the Console pre-fills **Maximum content size** with a size that backend accepts. Over the Admin API nothing is pre-filled, so set `traces.max_content_bytes` from the table in "Add a destination with the Admin API". With no value, only the API's maximum applies.
 - Raise or remove the limit when the backend accepts larger payloads and whole prompts matter; lower it when the backend or a proxy in front of it rejects large requests.
 
 ## SDK tracing
@@ -161,7 +162,7 @@ In a self-hosted sandbox (`shared/managed-agents-self-hosted-sandboxes.md`) the 
 - The admin role in the organization, to add and manage destinations. The developer role can view them in the Console; an `org:admin` login needs the admin role. A user with the admin role logs in with `ant auth login` (step 1). Where they can't, they can use the Console, and a script can use Workload Identity Federation with the `org:admin` scope. An Admin API key or an organization-scoped API key can only list, read and test destinations. On Claude Platform on AWS, IAM policies in the AWS account, not the role, decide who can add and manage destinations through Amazon's gateway (see "On Claude Platform on AWS" below). In the Console, which the user opens through the AWS Console, the admin role still applies.
 - An **OTLP/HTTP backend** that accepts **protobuf** at an **HTTPS URL on port 443**. A self-run OpenTelemetry Collector listens for OTLP/HTTP on port 4318 by default: configure its receiver for HTTPS on 443, or put a load balancer or reverse proxy in front of it.
 - The observability backend's credentials, such as an API key. Keep each of them, and any Anthropic key you use, in a file only the user can read, never in the conversation.
-- A machine outside any Anthropic-hosted sandbox with restricted network access. From inside one, such as Claude Code on the web with **Limited** network access, destinations requests can get a 403: use another machine or the Console.
+- If a request returns a 403 `sandbox_egress_restricted`, send it from outside the sandbox, or use the Console.
 
 Adding a destination makes Anthropic send traces of the organization's Claude Platform activity to that third-party endpoint; after delivery the data is held by that service under its own retention and access controls. Before you add a destination or walk the user through adding one, say this plainly and wait for their go-ahead, since adding it is their decision.
 
@@ -226,7 +227,7 @@ The API sends the spans of a Messages API request or a Managed Agents session to
 | Splunk Agent Observability | the API URL (the console URL with `api` in place of `console`, such as `https://api.galileo.ai`) plus `/otel` | `Splunk-AO-API-Key: <api key>`, `project: <project name>`, `logstream: <Agent Stream name>` (case-sensitive) | leave out |
 | Any other backend | its base OTLP/HTTP URL | its authentication header | `750000` |
 
-The sizes are the ones the Console fills in for each backend, except Splunk Observability Cloud, which has no Console preset (use **Custom**); where the table says to leave it out, the Console leaves the field empty. For a self-hosted Arize AX, use its base URL. For a self-hosted Braintrust, Langfuse or LangSmith, append `/otel`, `/api/public/otel` or `/api/v1/otel` to its base URL. For these four, use `750000`.
+Check each size against the backend's own limit: the Console fills in a size that a listed backend accepts. Splunk Observability Cloud has no Console preset (use **Custom**). For a self-hosted Arize AX, use its base URL. For a self-hosted Braintrust, Langfuse or LangSmith, append `/otel`, `/api/public/otel` or `/api/v1/otel` to its base URL. For these four, use `750000`.
 
 **4. Manage destinations.** These commands use the admin login. With federation or AWS, start them as step 1 or "On Claude Platform on AWS" says instead. An Admin API key or an organization-scoped API key can only list, read and test them. Treat it like the backend's key in step 3: in a file the user writes and only they can read, never in the conversation, and rotated if pasted. Pass it as `ANTHROPIC_API_KEY="$(cat ~/.anthropic-admin-key)" env -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_BASE_URL ant ...`, in place of the prefix and `--profile admin`. Confirm each update, workspace change or delete with the user first, as step 3 says:
 
@@ -302,11 +303,10 @@ For retries, delivery timeouts, gzip handling, and the limits on selected worksp
 | Problem | Check |
 |---|---|
 | No API spans | An **enabled** destination must cover the workspace the request runs in. After a destination starts covering a workspace, spans can take up to a minute. Also check the caller is not sending `traceparent` with the sampled flag off |
-| No API spans for a request sent from inside a sandbox that Anthropic hosts | Expected: when code inside an Anthropic-hosted sandbox with restricted network access, such as a Managed Agents environment with `limited` networking, sends a request, the API emits no span for it or for the session turns it starts. A session that runs in such an environment but was started from outside still gets spans. To check that spans arrive, send the request from outside the sandbox |
 | Delivery is failing | Read `last_error` in the destination's delivery health, or hover over **Failing** in the Console. `401` / `403` - wrong authentication header. `404` - wrong path in `endpoint_url` or `traces.endpoint_url`. Invalid address - the hostname doesn't exist or resolves only to non-public addresses. DNS failure - the DNS lookup failed. TLS failure - certificate or protocol problem. Timeout - the endpoint answered too slowly (timeouts on the API tracing page). Connection failure - the API could not connect on port 443 |
 | Destination is disabled | Read `state.reason.type`, or hover over **Disabled** in the Console; see the disable reasons above |
 | No prompts or responses although the destination is set to Full content, or `403` when setting `content` | The organization may have a HIPAA or FERPA data-handling restriction with Anthropic |
-| No span for an OpenAI-compatible request | The Span reference page (`shared/live-sources.md` -> OpenTelemetry) says whether `POST /v1/chat/completions` requests get a span. Requests to `POST /v1/messages`, token counting, Message Batches and the Sessions API get one |
+| No span for an OpenAI-compatible request | The Span reference page (`shared/live-sources.md` -> OpenTelemetry) says whether `POST /v1/chat/completions` requests get a span. Requests to `POST /v1/messages` and the Sessions API get one |
 
 ## Reading a trace
 
@@ -416,9 +416,9 @@ The API adds spans over time. For a span or child that isn't listed here, fetch 
 | Span | Source | Kind | Parent | Children |
 |---|---|---|---|---|
 | `anthropic.messages.create` | SDK and API | `CLIENT` / `SERVER` | SDK: the application's current span. API: the span in `traceparent` (the SDK span, when the SDK sent the request); none without the header | SDK: the API span. API: `anthropic.model_request`, tool spans, `anthropic.compaction` |
-| `anthropic.messages.count_tokens` | SDK and API | `CLIENT` / `SERVER` | as `anthropic.messages.create` | SDK: the API span. API: none |
+| `anthropic.messages.count_tokens` | SDK | `CLIENT` | the current span | none |
 | `anthropic.messages.tool_runner` | SDK | `INTERNAL` | current span | each request's `anthropic.messages.create` and each tool span the runner runs |
-| `anthropic.messages.batches.<method>` | SDK and API | `CLIENT` / `SERVER` | as `anthropic.messages.create` | SDK: the API span. API: none |
+| `anthropic.messages.batches.<method>` | SDK | `CLIENT` | the current span | none |
 | `anthropic.test` | API (destination tests) | `INTERNAL` | none | none |
 | `anthropic.model_request` | API (Messages and Managed Agents) | `INTERNAL` | the span of the step that makes the request, such as `anthropic.messages.create` or `anthropic.session.turn` | none |
 | `anthropic.compaction` | API | `INTERNAL` | on the Messages API, `anthropic.messages.create` | none, or the compaction's `anthropic.model_request` spans |

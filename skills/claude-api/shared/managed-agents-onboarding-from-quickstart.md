@@ -108,7 +108,7 @@ Never ask for a secret in the chat. One is pasted anyway: don't write or repeat 
 
 ## 5. Test session
 
-1. **"Run a test session?"** with the first message: `session.yaml`'s if the template has one, else one realistic sentence of yours exercising the agent's main job -> `Start session` / `Keep refining`. They may reword it. Say the run is capped at $5, as in the Console. `Keep refining` -> 1.5, then back here.
+1. **"Run a test session?"** with the first message: `session.yaml`'s if the template has one, else one realistic sentence of yours exercising the agent's main job -> `Start session` / `Keep refining`. They may reword it. Say the run is capped at $5.00, as in the Console. `Keep refining` -> 1.5, then back here.
 2. **Write `agents/<name>/session.yaml`** and create the session from it, so no message text sits on a command line (a template's block supplies `budget` and `initial_events`: ID lines above it, any rewording in place of its `text`):
 
 ```yaml
@@ -146,7 +146,7 @@ SID=$(ant beta:sessions create --transform id -r < agents/<name>/session.yaml)
    - **First and recommended: the template's own**, worded from `expression` and `timezone`. **Second: the same clock time in this machine's timezone**, when that differs. A frequency the user already named goes first.
    - Drop `Skip for now` only if they chose `Run it on a schedule` in 6.1. `Skip for now` -> one sentence, no deployment file, step 7.
    - **If the ready check found a value nothing supplies, ask for it here** and put it in the starting message: a scheduled run has nobody to ask.
-4. **Confirm in words before writing:** the deployment's name, the schedule, the full starting message, the environment, the vault, "up to $5 per run", and the next few run times -> `Create deployment`.
+4. **Confirm in words before writing:** the deployment's name, the schedule, the full starting message, the environment, the vault, "up to $5.00 per run", and the next few run times -> `Create deployment`.
    - **Template has a deployment section:** write that block, with the chosen schedule commented out. **It has none:** same shape, a short name, cron from the choice with a single number in the minute field, the machine's timezone, a starting message based on the test's first message, the same budget.
    - Swap in the `env_...` or `vlt_...` ID where an existing resource was picked. `agent: ./agent.md` pins the deployment to the version just applied, as the Console does.
 5. **from-url §5.3 as it stands:** fill `vault_ids`, dry-run, apply. The Console's deployment is live at once; this one waits for a yes. Say so.

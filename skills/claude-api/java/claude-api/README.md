@@ -28,7 +28,7 @@ Write from this table instead of `javap`/jar inspection. Endpoint column tells y
 | Agent Skills | non-beta | `ContainerParams`, `SkillParams`, `CodeExecutionTool20260521`. Download the output via `client.files().download(fileId)`. |
 | Cache diagnostics | non-beta | `.diagnostics(DiagnosticsParam.builder().previousMessageId((String) null).build())` on the first turn (without the cast the call is ambiguous), then `.previousMessageId(previous.id())`. Mark the cached block with `CacheControlEphemeral` |
 | Context editing | beta | `.contextManagement(BetaContextManagementConfig.builder()...)`. The edit strategy is a `BetaClearToolUses20250919Edit` (or `BetaClearThinking20251015Edit`); its trigger is a `BetaInputTokensTrigger` built separately and passed to the edit's builder - there is no direct `.inputTokensTrigger(N)` shortcut on the edit builder. `javap` the edit and trigger classes for the exact setter names. |
-| Generated files | non-beta | `block.bashCodeExecutionToolResult()`, then `r.content().bashCodeExecutionResultBlock()`, then `.content()`, each with `.fileId()`; sample in `tool-use.md` |
+| Generated files | non-beta | `block.bashCodeExecutionToolResult()`, then `r.content().bashCodeExecutionResultBlock()`, then `.content()`, each with `.fileId()`. Also check `block.codeExecutionToolResult()`; sample in `tool-use.md` |
 | MCP connector | beta | `.addMcpServer(...)` plus `.addTool(BetaMcpToolset.builder().mcpServerName(...).build())`; sample in `tool-use.md` |
 | Memory tool | non-beta | `.addTool(MemoryTool20250818.builder().build())` from `com.anthropic.models.messages` |
 | Programmatic tool calling | non-beta | `CodeExecutionTool20260120`, `Tool`, `ContentBlockParam`. On the tool: `.addAllowedCaller(Tool.AllowedCaller.CODE_EXECUTION_20260120)`. On the next request: `.container(response.container().get().id())` |
@@ -236,14 +236,14 @@ response.stopDetails().ifPresent(details -> {
 
 ## Error Type
 
-`AnthropicServiceException` exposes `.type()` returning `Optional<ErrorType>` for programmatic error classification:
+`AnthropicServiceException` exposes `.errorType()` returning `Optional<ErrorType>` for programmatic error classification:
 
 ```java
 try {
     client.messages().create(params);
 } catch (AnthropicServiceException e) {
-    e.type().ifPresent(type ->
-        System.out.println("Error type: " + type)  // rate_limit_error, overloaded_error, etc.
+    e.errorType().ifPresent(type ->
+        System.out.println("Error type: " + type)  // RATE_LIMIT_ERROR, OVERLOADED_ERROR, etc.
     );
 }
 ```
