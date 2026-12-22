@@ -10,6 +10,7 @@ import re
 import sys
 import zipfile
 
+from pptx.chart.plot import BubblePlot, XyPlot
 from pptx.package import Package
 
 
@@ -31,12 +32,35 @@ def _table(rows) -> list[str]:
     return lines
 
 
+def _point_table(chart, bubble: bool) -> list[str]:
+    fields = ["xVal", "yVal"] + (["bubbleSize"] if bubble else [])
+    rows = [["Series", "X", "Y"] + (["Size"] if bubble else [])]
+    for series in chart.series:
+        # A missing point in one column must not shift the other coordinates.
+        columns = [
+            {
+                int(pt.get("idx")): pt.xpath("string(./c:v)")
+                for pt in series._element.xpath(f"./c:{field}//c:pt")
+            }
+            for field in fields
+        ]
+        name = series.name
+        for idx in sorted(set().union(*columns)):
+            rows.append([name, *(col.get(idx, "") for col in columns)])
+    if len(rows) == 1:
+        raise ValueError("No cached chart points")
+    return _table(rows)
+
+
 def _chart(chart) -> list[str]:
     heading = "### Chart"
     try:
         if chart.has_title and chart.chart_title.has_text_frame:
             heading += ": " + _one_line(chart.chart_title.text_frame.text)
-        categories = [c.label for c in chart.plots[0].categories]
+        plot = chart.plots[0]
+        if len(chart.plots) == 1 and isinstance(plot, (XyPlot, BubblePlot)):
+            return [heading, "", *_point_table(chart, isinstance(plot, BubblePlot))]
+        categories = [c.label for c in plot.categories]
         series = [(s.name, list(s.values)) for s in chart.series]
     except Exception as e:
         return [
