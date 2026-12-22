@@ -68,6 +68,16 @@
       "skills": [
         "./skills/discernment-nudge"
       ]
+    },
+    {
+      "name": "tessera",
+      "description": "Store, retrieve, list and search files on Tessera decentralized storage using the tessera CLI, and give an agent persistent memory across sessions",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/tessera-storage",
+        "./skills/durable-memory"
+      ]
     }
   ]
 }
