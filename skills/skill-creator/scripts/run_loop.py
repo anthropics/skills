@@ -15,6 +15,10 @@ import time
 import webbrowser
 from pathlib import Path
 
+# Allow an absolute script path while preserving the caller's working directory.
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 from scripts.generate_report import generate_html
 from scripts.improve_description import improve_description
 from scripts.run_eval import find_project_root, run_eval
@@ -44,6 +48,13 @@ def split_eval_set(eval_set: list[dict], holdout: float, seed: int = 42) -> tupl
     return train_set, test_set
 
 
+def write_progress(path: Path | None, event: str, **fields) -> None:
+    """Write a milestone, without query text, descriptions, or diagnostic output."""
+    if path is not None:
+        with path.open("a", encoding="utf-8") as stream:
+            print(json.dumps({"event": event, **fields}), file=stream)
+
+
 def run_loop(
     eval_set: list[dict],
     skill_path: Path,
@@ -58,6 +69,7 @@ def run_loop(
     verbose: bool,
     live_report_path: Path | None = None,
     log_dir: Path | None = None,
+    progress_file: Path | None = None,
 ) -> dict:
     """Run the eval + improvement loop."""
     project_root = find_project_root()
@@ -77,6 +89,7 @@ def run_loop(
     exit_reason = "unknown"
 
     for iteration in range(1, max_iterations + 1):
+        write_progress(progress_file, "iteration_started", iteration=iteration, max_iterations=max_iterations)
         if verbose:
             print(f"\n{'='*60}", file=sys.stderr)
             print(f"Iteration {iteration}/{max_iterations}", file=sys.stderr)
@@ -135,6 +148,16 @@ def run_loop(
             "total": train_summary["total"],
             "results": train_results["results"],
         })
+
+        write_progress(
+            progress_file,
+            "iteration_finished",
+            iteration=iteration,
+            train_passed=train_passed,
+            train_total=train_total,
+            test_passed=test_passed if test_summary else None,
+            test_total=test_total if test_summary else None,
+        )
 
         # Write live report if path provided
         if live_report_path:
@@ -256,6 +279,7 @@ def main():
     parser.add_argument("--verbose", action="store_true", help="Print progress to stderr")
     parser.add_argument("--report", default="auto", help="Generate HTML report at this path (default: 'auto' for temp file, 'none' to disable)")
     parser.add_argument("--results-dir", default=None, help="Save all outputs (results.json, report.html, log.txt) to a timestamped subdirectory here")
+    parser.add_argument("--progress-file", type=Path, help="Create a new JSON Lines file of optimization milestones")
     args = parser.parse_args()
 
     eval_set = json.loads(Path(args.eval_set).read_text())
@@ -290,6 +314,10 @@ def main():
 
     log_dir = results_dir / "logs" if results_dir else None
 
+    if args.progress_file is not None:
+        with args.progress_file.open("x", encoding="utf-8"):
+            pass
+
     output = run_loop(
         eval_set=eval_set,
         skill_path=skill_path,
@@ -304,6 +332,7 @@ def main():
         verbose=args.verbose,
         live_report_path=live_report_path,
         log_dir=log_dir,
+        progress_file=args.progress_file,
     )
 
     # Save JSON output
@@ -322,6 +351,13 @@ def main():
 
     if results_dir:
         print(f"Results saved to: {results_dir}", file=sys.stderr)
+
+    write_progress(
+        args.progress_file,
+        "loop_finished",
+        iterations_run=output["iterations_run"],
+        best_score=output["best_score"],
+    )
 
 
 if __name__ == "__main__":
