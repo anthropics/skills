@@ -20,15 +20,49 @@ import time
 import sys
 import argparse
 
-def is_server_ready(port, timeout=30):
-    """Wait for server to be ready by polling the port."""
+def _port_is_open(port):
+    """Return True if a TCP connection to localhost:<port> succeeds."""
+    try:
+        with socket.create_connection(('localhost', port), timeout=1):
+            return True
+    except (socket.error, ConnectionRefusedError):
+        return False
+
+
+def _read_process_stderr(process):
+    """Read stderr from a terminated process without blocking."""
+    if process is None or process.stderr is None:
+        return ""
+    try:
+        data = process.stderr.read()
+    except OSError:
+        return ""
+    if isinstance(data, bytes):
+        return data.decode('utf-8', errors='replace').strip()
+    return str(data).strip()
+
+
+def is_server_ready(port, timeout=30, process=None):
+    """Wait for server to be ready by polling both process liveness and the port."""
     start_time = time.time()
     while time.time() - start_time < timeout:
-        try:
-            with socket.create_connection(('localhost', port), timeout=1):
-                return True
-        except (socket.error, ConnectionRefusedError):
-            time.sleep(0.5)
+        if process is not None and process.poll() is not None:
+            stderr_output = _read_process_stderr(process)
+            detail = f":\n{stderr_output}" if stderr_output else ""
+            raise RuntimeError(
+                f"Server process exited with code {process.returncode} "
+                f"before port {port} became ready{detail}"
+            )
+        if _port_is_open(port):
+            if process is not None and process.poll() is not None:
+                stderr_output = _read_process_stderr(process)
+                detail = f":\n{stderr_output}" if stderr_output else ""
+                raise RuntimeError(
+                    f"Server process exited with code {process.returncode} "
+                    f"while port {port} was already bound by another process{detail}"
+                )
+            return True
+        time.sleep(0.5)
     return False
 
 
@@ -63,6 +97,11 @@ def main():
     try:
         # Start all servers
         for i, server in enumerate(servers):
+            if _port_is_open(server['port']):
+                raise RuntimeError(
+                    f"Port {server['port']} is already in use before starting server: {server['cmd']}"
+                )
+
             print(f"Starting server {i+1}/{len(servers)}: {server['cmd']}")
 
             # Use shell=True to support commands with cd and &&
@@ -76,7 +115,7 @@ def main():
 
             # Wait for this server to be ready
             print(f"Waiting for server on port {server['port']}...")
-            if not is_server_ready(server['port'], timeout=args.timeout):
+            if not is_server_ready(server['port'], timeout=args.timeout, process=process):
                 raise RuntimeError(f"Server failed to start on port {server['port']} within {args.timeout}s")
 
             print(f"Server ready on port {server['port']}")
