@@ -401,7 +401,7 @@ This means your eval queries should be substantive enough that Claude would actu
 
 ### Step 4: Apply the result
 
-Take `best_description` from the JSON output and update the skill's SKILL.md frontmatter. Show the user before/after and report the scores.
+Take `best_description` from the JSON output and update the skill's SKILL.md frontmatter. Run `python -m scripts.quick_validate <path/to/skill>` from the skill-creator directory and fix any validation errors before packaging. Show the user before/after and report the scores.
 
 ---
 
