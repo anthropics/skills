@@ -102,14 +102,18 @@ def load_run_results(benchmark_dir: Path) -> dict:
             if not config_dir.is_dir():
                 continue
             # Skip non-config directories (inputs, outputs, etc.)
-            if not list(config_dir.glob("run-*")):
+            run_dirs = [
+                (int(path.name[4:]), path)
+                for path in config_dir.glob("run-*")
+                if path.is_dir() and path.name[4:].isdecimal()
+            ]
+            if not run_dirs:
                 continue
             config = config_dir.name
             if config not in results:
                 results[config] = []
 
-            for run_dir in sorted(config_dir.glob("run-*")):
-                run_number = int(run_dir.name.split("-")[1])
+            for run_number, run_dir in sorted(run_dirs):
                 grading_file = run_dir / "grading.json"
 
                 if not grading_file.exists():
