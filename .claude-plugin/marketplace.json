@@ -40,8 +40,7 @@
         "./skills/web-artifacts-builder",
         "./skills/webapp-testing"
       ]
-    }
-    ,
+    },
     {
       "name": "claude-api",
       "description": "Claude API and SDK documentation skill for building LLM-powered applications",
@@ -67,6 +66,23 @@
       "strict": false,
       "skills": [
         "./skills/discernment-nudge"
+      ]
+    },
+    {
+      "name": "admuse",
+      "description": "Tencent's agent-skill pack for performance advertising: turn one product photo plus a one-line prompt into a high-performing video ad. Ships 123 real outperforming ad samples, 119 consumer personas, 10 skills and 80+ effects; runs in Claude Code, Codex or WorkBuddy via npx skills add tencent/admuse.",
+      "source": "Tencent/Admuse",
+      "strict": false,
+      "skills": [
+        "./admuse-video/skills/product-montage",
+        "./admuse-video/skills/phone-ugc-ad",
+        "./admuse-video/skills/clip-replica",
+        "./admuse-video/skills/crowd-frenzy-preroll-hardad-v1",
+        "./admuse-video/skills/music-remix-ad-v2-fast",
+        "./admuse-video/skills/preroll-remix-game",
+        "./admuse-video/skills/rea-remake-v2",
+        "./admuse-video/skills/science-meme-ad",
+        "./admuse-video/skills/bridge-information-ad"
       ]
     }
   ]
