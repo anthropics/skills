@@ -49,6 +49,12 @@ workbook.
 range or a reference to the wrong row yields a clean, error-free file with wrong numbers.
 Write 2–3 formulas first and check they pull the values you expect, before building out a grid.
 
+**Static structure audit (no LibreOffice):** `python scripts/audit_workbook.py workbook.xlsx`
+checks the workbook without recalculating: literal/cached error values, formulas with broken
+`#REF!` references, external workbook links, broken defined names, and inconsistent formulas
+inside a contiguous row or column run (the lone edited cell recalc cannot catch). Add `--json`
+for structured output, `--strict` to fail on warnings, or `--ignore CODE` to suppress a finding.
+
 **`not_computed` lists formulas LibreOffice cannot evaluate, even on `success`**: a function it lacks
 (`_xlfn.XLOOKUP`, `_xlfn.LET`…) or a link to another workbook (`='[1]Returns Analysis'!$B$2`). They
 keep what they held: after an openpyxl save, nothing until Excel opens it. For their numbers sooner,
