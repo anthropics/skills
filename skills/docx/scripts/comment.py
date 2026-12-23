@@ -119,16 +119,21 @@ def _find_para_id(comments_path: Path, comment_id: int) -> str | None:
     return None
 
 
-def _next_comment_id(comments_path: Path) -> int:
+def _existing_comment_ids(comments_path: Path) -> set[int]:
     if not comments_path.exists():
-        return 0
+        return set()
     dom = defusedxml.minidom.parseString(comments_path.read_text(encoding="utf-8"))
-    ids = []
+    ids = set()
     for c in dom.getElementsByTagName("w:comment"):
         try:
-            ids.append(int(c.getAttribute("w:id")))
+            ids.add(int(c.getAttribute("w:id")))
         except ValueError:
             pass
+    return ids
+
+
+def _next_comment_id(comments_path: Path) -> int:
+    ids = _existing_comment_ids(comments_path)
     return (max(ids) + 1) if ids else 0
 
 
@@ -253,6 +258,10 @@ def add_comment(
     comments = word / "comments.xml"
     if comment_id is None:
         comment_id = _next_comment_id(comments)
+    elif comment_id < 0:
+        raise ValueError(f"comment id must be non-negative, got {comment_id}")
+    elif comment_id in _existing_comment_ids(comments):
+        raise ValueError(f"comment id {comment_id} already exists")
 
     parent_para = None
     if parent_id is not None:
