@@ -415,6 +415,8 @@ python -m scripts.package_skill <path/to/skill-folder>
 
 After packaging, direct the user to the resulting `.skill` file path so they can install it.
 
+Before installing or sharing a `.skill` archive — especially one received from elsewhere — verify it with `python -m scripts.verify_skill <path/to/file.skill>`. It checks archive paths, size limits, the single `<skill-name>/` folder, `SKILL.md` frontmatter, and packaging exclusions. Add `--extract <dir>` to unpack it safely into `<dir>/<skill-name>/` only after the checks pass.
+
 ---
 
 ## Claude.ai-specific instructions
