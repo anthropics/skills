@@ -188,6 +188,17 @@ For canvas-drawn text (not Paragraph objects), manually adjust font the size and
 
 ## Command-Line Tools
 
+### organize_pdf.py (bundled, pypdf only)
+For merge/split/extract/rotate when qpdf or pdftk is missing, use the bundled script:
+```bash
+python scripts/organize_pdf.py info input.pdf
+python scripts/organize_pdf.py merge merged.pdf a.pdf b.pdf                  # one bookmark per input (--no-bookmarks to skip)
+python scripts/organize_pdf.py split input.pdf --output-dir parts --every 5  # or --ranges "1-3,4-6"
+python scripts/organize_pdf.py extract input.pdf --pages "1,3-5" -o selected.pdf
+python scripts/organize_pdf.py rotate input.pdf --pages "2-3" --angle 90 -o rotated.pdf
+```
+Page ranges are 1-based and inclusive (`3`, `2-5`, `4-`). Encrypted inputs take `--password`; outputs are written atomically, and `extract`/`rotate` refuse to overwrite the input. Add `--json` to any subcommand for structured output.
+
 ### pdftotext (poppler-utils)
 ```bash
 # Extract text
@@ -302,6 +313,7 @@ with open("encrypted.pdf", "wb") as output:
 | Extract text | pdfplumber | `page.extract_text()` |
 | Extract tables | pdfplumber | `page.extract_tables()` |
 | Create PDFs | reportlab | Canvas or Platypus |
+| Organize PDFs (merge, split, extract, rotate) | bundled `scripts/organize_pdf.py` | `python scripts/organize_pdf.py merge out.pdf a.pdf b.pdf` |
 | Command line merge | qpdf | `qpdf --empty --pages ...` |
 | OCR scanned PDFs | pytesseract | Convert to image first |
 | Fill PDF forms | pdf-lib or pypdf (see FORMS.md) | See FORMS.md |
