@@ -58,6 +58,18 @@ When writing the code, be careful of structuring your CSS selector specificities
 
 Spend your boldness in one place. Let one element be the memorable thing, keep everything around it quiet and disciplined, and cut any decoration that does not serve the brief. Build to a quality floor without announcing it: responsive down to mobile, visible keyboard focus, reduced motion respected, visually accessible, harmonious color palettes. Critique your own work as you build, taking screenshots to review if your environment supports it — a picture is worth 1000 tokens. Consider Chanel's advice: before leaving the house, take a look in the mirror and remove one accessory. Human creatives have memory and always try to do something new, so if you have a space to quickly jot down notes about what you've tried, it can help you in future passes.
 
+## Verify in the browser before finishing
+
+Aesthetic judgment does not replace looking at the rendered page. Open the result at a phone width (around 390px) and a desktop width (around 1280px) and check:
+
+- No horizontal scrolling at either width: long headings, labels, and tables wrap or scale instead of clipping.
+- Body text meets 4.5:1 contrast against its actual background (3:1 for large text), including muted text and text on colored surfaces.
+- Every control is reachable by Tab, shows a visible focus style, and keeps a touch target of at least 44px.
+- `prefers-reduced-motion` turns off non-essential animation, and content stays visible without waiting for motion.
+- The chosen fonts loaded (no silent fallback), and the console is clean.
+
+Fix what fails, then look again at both widths. When the environment allows, capture a screenshot at each width as part of the handoff.
+
 ## More on writing in design
 
 Words appear in a design for one reason: to make it easier to understand and use. They are design content, not decoration. Bring the same intentionality and minimalism to copywriting that you would bring to spacing and color. Before writing anything, ask what the design needs to say, and how it can best be said to help the person navigate the experience.
