@@ -68,6 +68,15 @@
       "skills": [
         "./skills/discernment-nudge"
       ]
+    },
+    {
+      "name": "money-math-audit",
+      "description": "Finds and fixes code that loses or misprices money through floating-point amounts, wrong currency decimals, rounding order, or uneven splits",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/money-math-audit"
+      ]
     }
   ]
 }
