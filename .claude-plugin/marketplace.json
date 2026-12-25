@@ -77,6 +77,15 @@
       "skills": [
         "./skills/rtl-audit"
       ]
+    },
+    {
+      "name": "ota-update-check",
+      "description": "Checks whether a React Native or Expo change can ship over the air or needs a new store build, and catches runtime version mistakes",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/ota-update-check"
+      ]
     }
   ]
 }
