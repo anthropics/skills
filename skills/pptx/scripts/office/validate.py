@@ -116,7 +116,13 @@ def main():
         with tempfile.TemporaryDirectory() as scratch:
             _unpack(original_file, Path(scratch))
 
+    target_family = OOXML_FAMILY.get(path.suffix.lower())
     family = OOXML_FAMILY.get((original_file or path).suffix.lower())
+    if original_file and target_family and family != target_family:
+        _fail(
+            f"{path} is a {target_family} file but --original {original_file} "
+            f"is {family}; --original must be the same document type as the target"
+        )
     if family is None:
         _fail(
             f"Cannot determine file type from {path}. Use --original or provide one of: {', '.join(sorted(OOXML_FAMILY))}."
