@@ -74,9 +74,6 @@ class DOCXSchemaValidator(BaseSchemaValidator):
         errors = []
 
         for xml_file in self.xml_files:
-            if xml_file.name != "document.xml":
-                continue
-
             try:
                 root = lxml.etree.parse(str(xml_file)).getroot()
 
