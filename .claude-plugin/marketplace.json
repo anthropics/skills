@@ -68,6 +68,15 @@
       "skills": [
         "./skills/discernment-nudge"
       ]
+    },
+    {
+      "name": "rtl-audit",
+      "description": "Finds and fixes layout, icon, and mixed-direction text problems when a web or React Native interface is shown right-to-left",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/rtl-audit"
+      ]
     }
   ]
 }
