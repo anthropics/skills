@@ -204,7 +204,13 @@ Where:
 magick images_dir/page_1.png -crop 300x80+50+120 +repage crops/name_field.png
 ```
 
-(Note: if the `magick` command isn't available, try `convert` with the same arguments).
+If the `magick` command isn't available, crop with Pillow instead:
+
+```bash
+python -c "import sys; from PIL import Image; Image.open(sys.argv[1]).crop((X, Y, X+W, Y+H)).save(sys.argv[2])" page.png crop.png
+```
+
+Replace `X`, `Y`, `W`, and `H` with the crop origin and size in pixels.
 
 **Examine the cropped image** to determine precise coordinates:
 1. Identify the exact pixel where the entry area begins (after the label)
