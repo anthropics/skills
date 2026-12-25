@@ -16,6 +16,9 @@ from typing import Any
 
 from anthropic import Anthropic
 
+# python -I leaves the script directory off sys.path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 from connections import create_connection
 
 EVALUATION_PROMPT = """You are an AI assistant with access to tools.

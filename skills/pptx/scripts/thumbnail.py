@@ -25,9 +25,13 @@ from pathlib import Path
 
 import defusedxml.minidom
 from defusedxml import ElementTree
+from PIL import Image, ImageDraw, ImageFont
+
+# python -I leaves the script directory off sys.path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 from office.helpers import SLIDE_REL_TYPE, opc_target
 from office.soffice import run_soffice
-from PIL import Image, ImageDraw, ImageFont
 
 
 THUMBNAIL_WIDTH = 300

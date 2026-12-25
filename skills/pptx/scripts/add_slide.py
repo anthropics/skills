@@ -39,6 +39,9 @@ from xml.parsers.expat import ExpatError
 import defusedxml.minidom
 from defusedxml.common import DefusedXmlException
 
+# python -I leaves the script directory off sys.path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 from office.helpers import opc_target, rezip, safe_extract
 
 MINIMAL_SLIDE_XML = '''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>

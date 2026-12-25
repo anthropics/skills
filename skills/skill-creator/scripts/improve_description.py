@@ -14,6 +14,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+# python -I leaves the skill root off sys.path
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
 from scripts.utils import parse_skill_md
 
 

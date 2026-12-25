@@ -26,6 +26,9 @@ import zipfile
 from pathlib import Path
 from xml.parsers import expat
 
+# python -I leaves the script directory off sys.path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 from office.soffice import get_soffice_env, run_soffice
 
 MACRO_FILENAME = "Module1.xba"

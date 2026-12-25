@@ -1,7 +1,11 @@
 import json
 import sys
+from pathlib import Path
 
 from pypdf import PdfReader, PdfWriter
+
+# python -I leaves the script directory off sys.path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from extract_form_field_info import get_field_info
 
