@@ -805,6 +805,7 @@ class BaseSchemaValidator:
             if (
                 relative_path.parts
                 and relative_path.parts[0] in self.MAIN_CONTENT_FOLDERS
+                and not xml_file.name.endswith(".rels")
             ):
                 xml_doc = self._clean_ignorable_namespaces(xml_doc)
 
