@@ -14,6 +14,10 @@ import fnmatch
 import sys
 import zipfile
 from pathlib import Path
+
+# python -I leaves the skill root off sys.path
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
 from scripts.quick_validate import validate_skill
 
 # Patterns to exclude when packaging skills.

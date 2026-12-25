@@ -32,6 +32,9 @@ from pathlib import Path
 
 import defusedxml.minidom
 
+# python -I leaves the script directory off sys.path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 from office.helpers import XML_SPACE, rendered_text, rezip, safe_extract
 
 WORDML_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
