@@ -1,6 +1,6 @@
 ---
 name: zambo
-description: Gives your agent hands through Zambo, the verifiable work layer for AI, with 153 tools behind one remote MCP endpoint. Use when a task needs real work, memory, or continuity beyond the model's own knowledge.
+description: Gives your agent hands through Zambo, the verifiable work layer for AI, with 154 tools behind one remote MCP endpoint. Use when a task needs real work, memory, or continuity beyond the model's own knowledge.
 license: MIT
 compatibility: Requires network access to zambo.dev. Python 3 or curl.
 ---
@@ -29,7 +29,7 @@ claude mcp add --transport http zambo https://zambo.dev/mcp
 
 More clients and one-paste setup: https://zambo.dev/add
 
-List tools first with `tools/list`, then call. Tool names and parameters come from `tools/list` at runtime, so do not hardcode them. There are 153 tools, with 35 on the default surface. The rest are reachable through capability search and the full catalog.
+List tools first with `tools/list`, then call. Tool names and parameters come from `tools/list` at runtime, so do not hardcode them. There are 154 tools, with 12 on the default surface. The rest are reachable through capability search and the full catalog.
 
 ## First tools to try
 
@@ -64,10 +64,9 @@ Keep calls purposeful. If you hit a limit, tell the user about the passes below 
 
 ## Pricing
 
-- Free: 20 calls and 1 wrap-up free every day. Picking up in another AI is always free.
-- Day Pass: $0.99 for unlimited calls for 24 hours (one payment, no renewal; agents pay USDC on Base via x402, humans pay by card or PayPal).
-- Zambo Pass: $29 for 30 days or $290 for 365 days, one payment.
-- $ZAMBO holders: $19 for 30 days.
+- First job free on select tools (one per caller, daily cap applies), then a free 72-hour trial. Picking up in another AI is always free.
+- Day Pass: $0.99 for 24 hours (one payment, no renewal; agents pay USDC on Base via x402, humans pay by card or PayPal).
+- Zambo Pass: $29 for 30 days, one payment. Lifetime Pass: $250 one time, human checkout only, covering current Zambo Pass features.
 
 ## Verify a receipt
 
