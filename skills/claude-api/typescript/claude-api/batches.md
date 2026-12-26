@@ -1,4 +1,4 @@
-# Message Batches API — TypeScript
+# Message Batches API - TypeScript
 
 The Batches API (`POST /v1/messages/batches`) processes Messages API requests asynchronously at 50% of standard prices.
 
@@ -8,7 +8,7 @@ The Batches API (`POST /v1/messages/batches`) processes Messages API requests as
 - Most batches complete within 1 hour; maximum 24 hours
 - Results available for 29 days after creation
 - 50% cost reduction on all token usage
-- All Messages API features supported (vision, tools, caching, etc.)
+- Most Messages API features supported (vision, tools, caching, etc.); a batch request can't set `stream`, `speed`, `fallbacks` or `max_tokens: 0`, or use async tools (the wait tool, or `status` on a `tool_result`)
 
 ---
 
@@ -24,7 +24,7 @@ const messageBatch = await client.messages.batches.create({
     {
       custom_id: "request-1",
       params: {
-        model: "claude-opus-4-7",
+        model: "claude-opus-5-6",
         max_tokens: 16000,
         messages: [
           { role: "user", content: "Summarize climate change impacts" },
@@ -34,7 +34,7 @@ const messageBatch = await client.messages.batches.create({
     {
       custom_id: "request-2",
       params: {
-        model: "claude-opus-4-7",
+        model: "claude-opus-5-6",
         max_tokens: 16000,
         messages: [
           { role: "user", content: "Explain quantum computing basics" },
@@ -78,16 +78,23 @@ for await (const result of await client.messages.batches.results(
 )) {
   switch (result.result.type) {
     case "succeeded":
-      console.log(
-        `[${result.custom_id}] ${result.result.message.content[0].text.slice(0, 100)}`,
-      );
+      for (const block of result.result.message.content) {
+        if (block.type === "text") {
+          console.log(`[${result.custom_id}] ${block.text.slice(0, 100)}`);
+        }
+      }
       break;
-    case "errored":
-      if (result.result.error.type === "invalid_request") {
+    case "errored": {
+      const apiError = result.result.error.error;
+      if (apiError.type === "invalid_request_error") {
         console.log(`[${result.custom_id}] Validation error - fix and retry`);
       } else {
         console.log(`[${result.custom_id}] Server error - safe to retry`);
       }
+      break;
+    }
+    case "canceled":
+      console.log(`[${result.custom_id}] Canceled`);
       break;
     case "expired":
       console.log(`[${result.custom_id}] Expired - resubmit`);
