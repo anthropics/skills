@@ -106,13 +106,27 @@ def verify_cached_targets(writer, requested_by_page):
                 allowed = [option[0] if isinstance(option, list) else option for option in options]
                 if value in allowed:
                     continue
-            if field_type == "/Btn" and any(
-                value in widget["/AP"]["/N"]
-                for _, widget in matches
-                if "/AP" in widget and "/N" in widget["/AP"]
-            ):
-                continue
+            if field_type == "/Btn":
+                # A radio group is one field, but its widgets may span pages.
+                # The requested page must match the field above; only widgets
+                # with the very same parent can supply additional states.
+                if any(button_has_value(widget, value) for _, widget in matches):
+                    continue
+                if parent.get("/Kids") and any(
+                    button_has_value(widget, value)
+                    for other_page in writer.pages
+                    for ref in other_page.get("/Annots", [])
+                    for widget in [ref.get_object()]
+                    if widget.get("/Subtype") == "/Widget"
+                    and widget.get("/Parent") is not None
+                    and widget["/Parent"].get_object() is parent
+                ):
+                    continue
             raise ValueError(f"Unsupported value {value!r} for PDF field `{field_id}` on page {page}.")
+
+
+def button_has_value(widget, value):
+    return "/AP" in widget and "/N" in widget["/AP"] and value in widget["/AP"]["/N"]
 
 
 def validation_error_for_field_value(field_info, field_value):

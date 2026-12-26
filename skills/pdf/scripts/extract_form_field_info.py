@@ -131,8 +131,16 @@ def load_template_info(template_path, pdf_stream):
     if template.get("pdf_sha256") != digest.hexdigest():
         raise ValueError("Template info does not match this PDF; export it for this PDF.")
     fields = template.get("fields")
-    if not isinstance(fields, list) or not all(isinstance(field, dict) for field in fields):
+    if not isinstance(fields, list):
         raise ValueError("Invalid fields in template info.")
+    for field in fields:
+        if not (
+            isinstance(field, dict)
+            and isinstance(field.get("field_id"), str) and field["field_id"]
+            and type(field.get("page")) is int and field["page"] >= 1
+            and isinstance(field.get("type"), str) and field["type"]
+        ):
+            raise ValueError("Invalid fields in template info.")
     return fields
 
 

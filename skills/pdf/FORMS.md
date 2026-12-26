@@ -15,7 +15,10 @@ python scripts/extract_form_field_info.py <input.pdf> <field_info.json> --reuse-
 ```
 
 This writes the usual field list without re-extracting it. Continue with the
-image conversion step under Fillable fields. You can correct the entries in the exported `fields` list; leave the version and PDF fingerprint unchanged. The filename can differ, but the PDF must be byte-identical. If the
+image conversion step under Fillable fields. You can correct the entries in the exported
+`fields` list; each entry must have nonempty string `field_id` and `type` properties
+and a positive integer `page`. Leave the version and PDF fingerprint unchanged.
+The filename can differ, but the PDF must be byte-identical. If the
 PDF changes, export new template info. Both options require a new output path.
 
 Otherwise, if you need to fill out a PDF form, first check to see if the PDF has fillable form fields. Run this script from this file's directory:
