@@ -32,6 +32,22 @@ def find_project_root() -> Path:
     return current
 
 
+def _terminate_process(process: subprocess.Popen, timeout: float = 5.0) -> None:
+    """Stop a child process, giving it a chance to clean up first.
+
+    SIGTERM lets Claude Code stop its Bash tool shells; SIGKILL would
+    orphan them. Fall back to kill only if it does not exit in time.
+    """
+    if process.poll() is not None:
+        return
+    process.terminate()
+    try:
+        process.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+
+
 def run_single_query(
     query: str,
     skill_name: str,
@@ -171,9 +187,7 @@ def run_single_query(
                         return triggered
         finally:
             # Clean up process on any exit path (return, exception, timeout)
-            if process.poll() is None:
-                process.kill()
-                process.wait()
+            _terminate_process(process)
 
         return triggered
     finally:
