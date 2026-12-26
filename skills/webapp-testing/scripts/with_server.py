@@ -51,6 +51,11 @@ def stop_servers(server_processes):
     if not server_processes:
         return
     print(f"\nStopping {len(server_processes)} server(s)...")
+    if os.name == 'nt':
+        for i, process in enumerate(server_processes):
+            _stop_windows_tree(i, process)
+        server_processes.clear()
+        return
     for process in server_processes:
         _signal_group(process, signal.SIGTERM)
     for i, process in enumerate(server_processes):
@@ -62,6 +67,23 @@ def stop_servers(server_processes):
         print(f"Server {i+1} stopped")
     server_processes.clear()
     print("All servers stopped")
+
+
+def _stop_windows_tree(i, process):
+    """Windows has no process groups to signal, so kill the shell's tree.
+
+    taskkill finds descendants through the shell, so it cannot reach them
+    once the shell has exited.
+    """
+    if process.poll() is not None:
+        print(f"Warning: server {i+1} shell already exited, its children may still be running")
+        return
+    subprocess.run(['taskkill', '/T', '/F', '/PID', str(process.pid)], capture_output=True)
+    try:
+        process.wait(timeout=5)
+        print(f"Server {i+1} stopped")
+    except subprocess.TimeoutExpired:
+        print(f"Warning: server {i+1} process {process.pid} did not exit")
 
 
 # Each server is started with start_new_session=True, so its process group ID
@@ -106,7 +128,10 @@ def _install_cleanup_handlers(server_processes):
         stop_servers(server_processes)
         sys.exit(128 + signum)
 
-    for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+    for name in ('SIGINT', 'SIGTERM', 'SIGHUP'):
+        signum = getattr(signal, name, None)  # no SIGHUP on Windows
+        if signum is None:
+            continue
         try:
             signal.signal(signum, handler)
         except (ValueError, OSError):
