@@ -1,7 +1,7 @@
 import importlib.util
-from pathlib import Path
 import sys
 import zipfile
+from pathlib import Path
 
 
 def _load_recalc():
