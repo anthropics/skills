@@ -35,6 +35,9 @@ import defusedxml.minidom
 from xml.parsers.expat import ExpatError
 from xml.sax.saxutils import escape as xml_escape
 
+# -I (isolated mode) drops the script's own directory from sys.path, so the
+# sibling "office" package below would not import. Restore it explicitly.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from office.helpers import opc_target, rezip as _rezip, safe_extract as _safe_extract
 
 TEMPLATE_DIR = Path(__file__).parent / "templates"

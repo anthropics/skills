@@ -26,6 +26,9 @@ import zipfile
 from pathlib import Path
 from xml.parsers import expat
 
+# -I (isolated mode) drops the script's own directory from sys.path, so the
+# sibling "office" package below would not import. Restore it explicitly.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from office.soffice import get_soffice_env, run_soffice
 
 MACRO_FILENAME = "Module1.xba"
