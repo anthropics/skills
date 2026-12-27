@@ -13,7 +13,9 @@ import subprocess
 import sys
 import time
 import uuid
+from collections.abc import Iterator
 from concurrent.futures import ProcessPoolExecutor, as_completed
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 from scripts.utils import parse_skill_md
@@ -32,6 +34,38 @@ def find_project_root() -> Path:
     return current
 
 
+@contextmanager
+def _eval_command(project_root: Path, skill_name: str, skill_description: str) -> Iterator[str]:
+    """Publish one command until all queries for this description have finished."""
+    unique_id = uuid.uuid4().hex[:8]
+    clean_name = f"{skill_name}-skill-{unique_id}"
+    project_commands_dir = project_root / ".claude" / "commands"
+    command_file = project_commands_dir / f"{clean_name}.md"
+
+    if command_file.parent != project_commands_dir:
+        raise ValueError("Skill name must not contain a directory")
+
+    project_commands_dir.mkdir(parents=True, exist_ok=True)
+    # Use YAML block scalar to avoid breaking on quotes in description
+    indented_desc = "\n  ".join(skill_description.split("\n"))
+    command_content = (
+        f"---\n"
+        f"description: |\n"
+        f"  {indented_desc}\n"
+        f"---\n\n"
+        f"# {skill_name}\n\n"
+        f"This skill handles: {skill_description}\n"
+    )
+
+    handle = command_file.open("x", encoding="utf-8")
+    try:
+        with handle:
+            handle.write(command_content)
+        yield clean_name
+    finally:
+        command_file.unlink(missing_ok=True)
+
+
 def run_single_query(
     query: str,
     skill_name: str,
@@ -39,34 +73,22 @@ def run_single_query(
     timeout: int,
     project_root: str,
     model: str | None = None,
+    *,
+    command_name: str | None = None,
 ) -> bool:
     """Run a single query and return whether the skill was triggered.
 
-    Creates a command file in .claude/commands/ so it appears in Claude's
-    available_skills list, then runs `claude -p` with the raw query.
+    Use the batch's command, or create one for a standalone query.
     Uses --include-partial-messages to detect triggering early from
     stream events (content_block_start) rather than waiting for the
     full assistant message, which only arrives after tool execution.
     """
-    unique_id = uuid.uuid4().hex[:8]
-    clean_name = f"{skill_name}-skill-{unique_id}"
-    project_commands_dir = Path(project_root) / ".claude" / "commands"
-    command_file = project_commands_dir / f"{clean_name}.md"
-
-    try:
-        project_commands_dir.mkdir(parents=True, exist_ok=True)
-        # Use YAML block scalar to avoid breaking on quotes in description
-        indented_desc = "\n  ".join(skill_description.split("\n"))
-        command_content = (
-            f"---\n"
-            f"description: |\n"
-            f"  {indented_desc}\n"
-            f"---\n\n"
-            f"# {skill_name}\n\n"
-            f"This skill handles: {skill_description}\n"
-        )
-        command_file.write_text(command_content)
-
+    command = (
+        nullcontext(command_name)
+        if command_name is not None
+        else _eval_command(Path(project_root), skill_name, skill_description)
+    )
+    with command as clean_name:
         cmd = [
             "claude",
             "-p", query,
@@ -176,9 +198,6 @@ def run_single_query(
                 process.wait()
 
         return triggered
-    finally:
-        if command_file.exists():
-            command_file.unlink()
 
 
 def run_eval(
@@ -195,7 +214,9 @@ def run_eval(
     """Run the full eval set and return results."""
     results = []
 
-    with ProcessPoolExecutor(max_workers=num_workers) as executor:
+    # Workers share the command directory. Give them one name to advertise and score.
+    command = _eval_command(Path(project_root), skill_name, description) if eval_set else nullcontext()
+    with command as command_name, ProcessPoolExecutor(max_workers=num_workers) as executor:
         future_to_info = {}
         for item in eval_set:
             for run_idx in range(runs_per_query):
@@ -207,6 +228,7 @@ def run_eval(
                     timeout,
                     str(project_root),
                     model,
+                    command_name=command_name,
                 )
                 future_to_info[future] = (item, run_idx)
 
