@@ -13,7 +13,9 @@ import subprocess
 import sys
 import time
 import uuid
+from collections.abc import Iterator
 from concurrent.futures import ProcessPoolExecutor, as_completed
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 from scripts.utils import parse_skill_md
@@ -32,36 +34,36 @@ def find_project_root() -> Path:
     return current
 
 
-def command_clone_prefix(skill_name: str) -> str:
-    """Shared name prefix for command clones of one skill under eval."""
-    return f"{skill_name}-skill-"
+@contextmanager
+def _eval_command(project_root: Path, skill_name: str, skill_description: str) -> Iterator[str]:
+    """Publish one command until all queries for this description have finished."""
+    unique_id = uuid.uuid4().hex[:8]
+    clean_name = f"{skill_name}-skill-{unique_id}"
+    project_commands_dir = project_root / ".claude" / "commands"
+    command_file = project_commands_dir / f"{clean_name}.md"
 
+    if command_file.parent != project_commands_dir:
+        raise ValueError("Skill name must not contain a directory")
 
-def is_command_clone_reference(reference: str, skill_name: str) -> bool:
-    """True if a tool reference names any worker's clone of this skill."""
-    return command_clone_prefix(skill_name) in reference
+    project_commands_dir.mkdir(parents=True, exist_ok=True)
+    # Use YAML block scalar to avoid breaking on quotes in description
+    indented_desc = "\n  ".join(skill_description.split("\n"))
+    command_content = (
+        f"---\n"
+        f"description: |\n"
+        f"  {indented_desc}\n"
+        f"---\n\n"
+        f"# {skill_name}\n\n"
+        f"This skill handles: {skill_description}\n"
+    )
 
-
-def remove_stale_command_clones(project_root: Path, skill_name: str) -> int:
-    """Delete leftover eval clones for this skill under .claude/commands/.
-
-    Interrupted runs leave orphans that inflate N and may carry outdated
-    descriptions. Only paths matching the generated clone prefix are removed.
-    """
-    commands_dir = project_root / ".claude" / "commands"
-    if not commands_dir.is_dir():
-        return 0
-
-    removed = 0
-    for path in commands_dir.glob(f"{command_clone_prefix(skill_name)}*.md"):
-        if not path.is_file():
-            continue
-        try:
-            path.unlink()
-            removed += 1
-        except OSError as exc:
-            print(f"Warning: could not remove stale command clone {path}: {exc}", file=sys.stderr)
-    return removed
+    handle = command_file.open("x", encoding="utf-8")
+    try:
+        with handle:
+            handle.write(command_content)
+        yield clean_name
+    finally:
+        command_file.unlink(missing_ok=True)
 
 
 def run_single_query(
@@ -71,34 +73,22 @@ def run_single_query(
     timeout: int,
     project_root: str,
     model: str | None = None,
+    *,
+    command_name: str | None = None,
 ) -> bool:
     """Run a single query and return whether the skill was triggered.
 
-    Creates a command file in .claude/commands/ so it appears in Claude's
-    available_skills list, then runs `claude -p` with the raw query.
+    Use the batch's command, or create one for a standalone query.
     Uses --include-partial-messages to detect triggering early from
     stream events (content_block_start) rather than waiting for the
     full assistant message, which only arrives after tool execution.
     """
-    unique_id = uuid.uuid4().hex[:8]
-    clean_name = f"{skill_name}-skill-{unique_id}"
-    project_commands_dir = Path(project_root) / ".claude" / "commands"
-    command_file = project_commands_dir / f"{clean_name}.md"
-
-    try:
-        project_commands_dir.mkdir(parents=True, exist_ok=True)
-        # Use YAML block scalar to avoid breaking on quotes in description
-        indented_desc = "\n  ".join(skill_description.split("\n"))
-        command_content = (
-            f"---\n"
-            f"description: |\n"
-            f"  {indented_desc}\n"
-            f"---\n\n"
-            f"# {skill_name}\n\n"
-            f"This skill handles: {skill_description}\n"
-        )
-        command_file.write_text(command_content)
-
+    command = (
+        nullcontext(command_name)
+        if command_name is not None
+        else _eval_command(Path(project_root), skill_name, skill_description)
+    )
+    with command as clean_name:
         cmd = [
             "claude",
             "-p", query,
@@ -176,14 +166,12 @@ def run_single_query(
                             delta = se.get("delta", {})
                             if delta.get("type") == "input_json_delta":
                                 accumulated_json += delta.get("partial_json", "")
-                                # Any clone of this skill counts — parallel workers
-                                # publish identical descriptions under different hashes.
-                                if is_command_clone_reference(accumulated_json, skill_name):
+                                if clean_name in accumulated_json:
                                     return True
 
                         elif se_type in ("content_block_stop", "message_stop"):
                             if pending_tool_name:
-                                return is_command_clone_reference(accumulated_json, skill_name)
+                                return clean_name in accumulated_json
                             if se_type == "message_stop":
                                 return False
 
@@ -195,13 +183,9 @@ def run_single_query(
                                 continue
                             tool_name = content_item.get("name", "")
                             tool_input = content_item.get("input", {})
-                            if tool_name == "Skill" and is_command_clone_reference(
-                                tool_input.get("skill", ""), skill_name
-                            ):
+                            if tool_name == "Skill" and clean_name in tool_input.get("skill", ""):
                                 triggered = True
-                            elif tool_name == "Read" and is_command_clone_reference(
-                                tool_input.get("file_path", ""), skill_name
-                            ):
+                            elif tool_name == "Read" and clean_name in tool_input.get("file_path", ""):
                                 triggered = True
                             return triggered
 
@@ -214,9 +198,6 @@ def run_single_query(
                 process.wait()
 
         return triggered
-    finally:
-        if command_file.exists():
-            command_file.unlink()
 
 
 def run_eval(
@@ -233,14 +214,9 @@ def run_eval(
     """Run the full eval set and return results."""
     results = []
 
-    removed = remove_stale_command_clones(project_root, skill_name)
-    if removed:
-        print(
-            f"Removed {removed} stale command clone(s) for {skill_name}",
-            file=sys.stderr,
-        )
-
-    with ProcessPoolExecutor(max_workers=num_workers) as executor:
+    # Workers share the command directory. Give them one name to advertise and score.
+    command = _eval_command(Path(project_root), skill_name, description) if eval_set else nullcontext()
+    with command as command_name, ProcessPoolExecutor(max_workers=num_workers) as executor:
         future_to_info = {}
         for item in eval_set:
             for run_idx in range(runs_per_query):
@@ -252,6 +228,7 @@ def run_eval(
                     timeout,
                     str(project_root),
                     model,
+                    command_name=command_name,
                 )
                 future_to_info[future] = (item, run_idx)
 
