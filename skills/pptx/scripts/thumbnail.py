@@ -25,6 +25,10 @@ from pathlib import Path
 
 import defusedxml.minidom
 from defusedxml import ElementTree
+
+# -I (isolated mode) drops the script's own directory from sys.path, so the
+# sibling "office" package below would not import. Restore it explicitly.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from office.helpers import SLIDE_REL_TYPE, opc_target
 from office.soffice import run_soffice
 from PIL import Image, ImageDraw, ImageFont
