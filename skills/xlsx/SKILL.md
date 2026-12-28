@@ -13,7 +13,15 @@ license: Complete terms in LICENSE.txt
 | **Quick look** at a sheet | `markitdown file.xlsx` — `## SheetName` per sheet; reads `.xlsm` too. No cell coordinates, so don't plan edits from it |
 | **Read** a model (formulas *and* values) | two `load_workbook` passes — see gotchas |
 
-> `openpyxl`, `pandas`, and `markitdown` are preinstalled — do not run `pip install` first; write the script and import directly. Only if an import fails (or the `markitdown` command is missing): `pip install` the missing package.
+> `openpyxl`, `pandas`, and `markitdown` are preinstalled in the sandbox — do not run `pip install` first there; write the script and import directly. Outside the sandbox they may be missing (for example, on macOS system Python). If an import fails there, or the `markitdown` command is missing, create a virtual environment and install into it instead of the system Python:
+>
+> ```bash
+> python3 -m venv .venv
+> .venv/bin/python -m pip install openpyxl pandas markitdown
+> .venv/bin/python your_script.py
+> ```
+>
+> On Windows, use `.venv\Scripts\python` in place of `.venv/bin/python`.
 
 > Script paths below are relative to this skill's directory.
 
