@@ -139,13 +139,15 @@ class GIFBuilder:
         removed_count = 0
 
         for i in range(1, len(self.frames)):
-            # Compare with previous frame
-            prev_frame = np.array(deduplicated[-1], dtype=np.float32)
-            curr_frame = np.array(self.frames[i], dtype=np.float32)
-
-            # Calculate similarity (normalized)
-            diff = np.abs(prev_frame - curr_frame)
+            # Subtract in float32 to avoid unsigned wraparound without copying both frames.
+            diff = np.subtract(
+                np.asarray(deduplicated[-1]), np.asarray(self.frames[i]),
+                dtype=np.float32, casting="unsafe",
+            )
+            np.abs(diff, out=diff)
             similarity = 1.0 - (np.mean(diff) / 255.0)
+
+            del diff  # Release the scratch array before allocating the next one.
 
             # Keep frame if sufficiently different
             # High threshold (0.9995+) means only remove nearly identical frames
