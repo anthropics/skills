@@ -1,8 +1,8 @@
-# Managed Agents — Ruby
+# Managed Agents - Ruby
 
-> **Bindings not shown here:** This README covers the most common managed-agents flows for Ruby. If you need a class, method, namespace, field, or behavior that isn't shown, WebFetch the Ruby SDK repo **or the relevant docs page** from `shared/live-sources.md` rather than guess. Do not extrapolate from cURL shapes or another language's SDK.
+> **Bindings not shown here:** This README covers the most common managed-agents flows for Ruby. If you need a class, method, namespace, field, or behavior that isn't shown, fetch the Ruby SDK repo **or the relevant docs page** from `shared/live-sources.md` rather than guess. Do not extrapolate from cURL shapes or another language's SDK.
 
-> **Agents are persistent — create once, reference by ID.** Store the agent ID returned by `client.beta.agents.create` and pass it to every subsequent `client.beta.sessions.create`; do not call `agents.create` in the request path. The Anthropic CLI is one convenient way to create agents and environments from version-controlled YAML — its URL is in `shared/live-sources.md`. The examples below show in-code creation for completeness; in production the create call belongs in setup, not in the request path.
+> **Agents are persistent - create once, reference by ID.** Store the agent ID returned by `client.beta.agents.create` and pass it to every subsequent `client.beta.sessions.create`; do not call `agents.create` in the request path. **Recommended:** define agents and environments as version-controlled files synced with `ant apply` - see `shared/anthropic-cli.md` (its live-docs URL is in `shared/live-sources.md`). The CLI owns the control plane (create/update); your code owns the data plane (sessions with the stored ID). The examples below show in-code creation for when you must provision programmatically; in production the create call belongs in setup, not in the request path.
 
 ## Installation
 
@@ -12,17 +12,21 @@ gem install anthropic
 
 ## Client Initialization
 
+> **Sign-in, through at least gem 2.22.0:** the client never renews an `ant auth login` sign-in. See `ruby/claude-api/README.md`.
+
 ```ruby
 require "anthropic"
 
-# Default (uses ANTHROPIC_API_KEY env var)
+# Default - resolves credentials from the environment:
+# ANTHROPIC_API_KEY, or ANTHROPIC_AUTH_TOKEN, or an `ant auth login` profile.
+# Prefer this for local dev; don't hardcode a key.
 client = Anthropic::Client.new
 
-# Explicit API key
+# Explicit API key (only when you must inject a specific key)
 client = Anthropic::Client.new(api_key: "your-api-key")
 ```
 
-> ⚠️ **Trailing underscores:** The Ruby SDK uses `system_:` and `send_(` (trailing underscore) to avoid shadowing `Kernel#system` and `Kernel#send`. Use these forms throughout managed-agents code.
+> Warning: **Trailing underscores:** The Ruby SDK uses `system_:` and `send_(` (trailing underscore) to avoid shadowing `Kernel#system` and `Kernel#send`. Use these forms throughout managed-agents code.
 
 ---
 
@@ -33,7 +37,7 @@ environment = client.beta.environments.create(
   name: "my-dev-env",
   config: {
     type: "cloud",
-    networking: {type: "unrestricted"}
+    networking: {type: "limited", allow_package_managers: true, allow_mcp_servers: true}
   }
 )
 puts "Environment ID: #{environment.id}" # env_...
@@ -43,31 +47,44 @@ puts "Environment ID: #{environment.id}" # env_...
 
 ## Create an Agent (required first step)
 
-> ⚠️ **There is no inline agent config.** `model`/`system_`/`tools` live on the agent object, not the session. Always start with `client.beta.agents.create()` — the session takes either `agent: agent.id` or the typed hash form `agent: {type: "agent", id: agent.id, version: agent.version}`.
+> Warning: **A session needs an agent that already exists.** `model`/`system_`/`tools` are set on the agent object; a session can override them for that session only, with the `agent_with_overrides` form of `agent` (`shared/managed-agents-core.md` § Override agent configuration for a session). Always start with `client.beta.agents.create()` - the session takes `agent: agent.id` or the typed hash form `agent: {type: "agent", id: agent.id, version: agent.version}`.
 
 ### Minimal
+
+The examples on this page turn both web tools off. Set `enabled` to true on `web_fetch` / `web_search` only when the job as described needs the web (a general-purpose or open-ended job stays off; tell the user how to switch it on) - see `shared/managed-agents-tools.md` § Agent Toolset. They also set the `auto` permission policy, under which a call can pause for your approval - the event loop under Stream Events answers it. When nobody is watching the run, answer `deny`; never answer `allow` to every paused call.
 
 ```ruby
 # 1. Create the agent (reusable, versioned)
 agent = client.beta.agents.create(
   name: "Coding Assistant",
-  model: :"claude-opus-4-7",
+  model: :"claude-opus-5-6",
   system_: "You are a helpful coding assistant.",
-  tools: [{type: "agent_toolset_20260401"}]
+  tools: [
+    {
+      type: "agent_toolset_20260401",
+      default_config: {permission_policy: {type: "auto"}},
+      configs: [
+        {name: "web_fetch", enabled: false},
+        {name: "web_search", enabled: false}
+      ]
+    }
+  ]
 )
 
 # 2. Start a session
 session = client.beta.sessions.create(
   agent: {type: "agent", id: agent.id, version: agent.version},
   environment_id: environment.id,
+  async_tools: {type: "enabled"},
   title: "Quickstart session"
 )
 puts "Session ID: #{session.id}"
+puts "Trace: https://platform.claude.com/workspaces/default/agents/sessions/#{session.id}"  # swap 'default' for your workspace ID if the API key is not in the Default workspace
 ```
 
 ### Updating an Agent
 
-Updates create new versions; the agent object is immutable per version.
+An update that changes the agent creates a new version; the agent object is immutable per version.
 
 ```ruby
 updated_agent = client.beta.agents.update(
@@ -101,7 +118,7 @@ client.beta.sessions.events.send_(
 )
 ```
 
-> 💡 **Stream-first:** Open the stream *before* (or concurrently with) sending the message. The stream only delivers events that occur after it opens — stream-after-send means early events arrive buffered in one batch. See [Steering Patterns](../../shared/managed-agents-events.md#steering-patterns).
+> Tip: **Stream-first:** Open the stream *before* sending the message. The stream only delivers events that occur after it opens. See [Steering Patterns](../../shared/managed-agents-events.md#steering-patterns).
 
 ---
 
@@ -123,12 +140,25 @@ stream.each do |event|
   case event.type
   in :"agent.message"
     event.content.each { |block| print block.text }
-  in :"agent.tool_use"
+  in :"agent.tool_use" | :"agent.mcp_tool_use"
     puts "\n[Using tool: #{event.name}]"
+    if event.evaluated_permission == :ask
+      # Paused for your decision (always_ask, or auto with no determination)
+      client.beta.sessions.events.send_(
+        session.id,
+        events: [{
+          type: "user.tool_confirmation",
+          tool_use_id: event.id,
+          # you write approve: ask a person or apply your own rule; deny when unattended
+          result: approve(event) ? "allow" : "deny"
+        }]
+      )
+    end
   in :"session.status_idle"
-    break
+    break unless event.stop_reason.type == :requires_action # waiting on you, keep streaming
   in :"session.error"
-    puts "\n[Error: #{event.error&.message || "unknown"}]"
+    puts "\n[Error: #{event.error&.message || "unknown"}]" # work can stay open, so keep streaming
+  in :"session.status_terminated"
     break
   else
     # ignore other event types
@@ -136,11 +166,11 @@ stream.each do |event|
 end
 ```
 
-> ℹ️ Event `.type` is a Symbol (compare with `:"agent.message"`, not `"agent.message"`).
+> Note: Event `.type` is a Symbol (compare with `:"agent.message"`, not `"agent.message"`).
 
 ### Reconnecting and Tailing
 
-When reconnecting mid-session, list past events first to dedupe, then tail live events:
+When reconnecting mid-session, list past events first to dedupe, then tail live events. Answer paused calls as in the loop above, including an `ask` in the history that has no confirmation and no result.
 
 ```ruby
 require "set"
@@ -159,7 +189,8 @@ stream.each do |event|
   in :"agent.message"
     event.content.each { |block| print block.text }
   in :"session.status_idle"
-    break
+    # requires_action: keep streaming; answer each call at its own event, as under Stream Events
+    break unless event.stop_reason.type == :requires_action
   else
     # ignore other event types
   end
@@ -170,7 +201,18 @@ end
 
 ## Provide Custom Tool Result
 
-> ℹ️ The Ruby managed-agents bindings for `user.custom_tool_result` are not yet documented in this skill or in the apps source examples. Refer to `shared/managed-agents-events.md` for the wire format and the `anthropic` Ruby gem repository for the corresponding params.
+Check the event's `evaluated_permission` first: confirm an `ask` before running the tool, and never run or answer a `deny` (`shared/managed-agents-tools.md` -> Custom Tools).
+
+```ruby
+client.beta.sessions.events.send_(
+  session.id,
+  events: [{
+    type: "user.custom_tool_result",
+    custom_tool_use_id: "sevt_abc123", # the agent.custom_tool_use event's id
+    content: [{type: "text", text: "All 42 tests passed."}]
+  }]
+)
+```
 
 ---
 
@@ -196,11 +238,12 @@ puts "File ID: #{file.id}"
 session = client.beta.sessions.create(
   agent: agent.id,
   environment_id: environment.id,
+  async_tools: {type: "enabled"},
   resources: [
     {
       type: "file",
       file_id: file.id,
-      mount_path: "/workspace/data.csv"
+      mount_path: "/data.csv"
     }
   ]
 )
@@ -217,9 +260,9 @@ resource = client.beta.sessions.resources.add(
 )
 puts resource.id # "sesrsc_01ABC..."
 
-# List resources on the session
+# List resources on the session (a memory store entry has no id)
 listed = client.beta.sessions.resources.list(session.id)
-listed.data.each { |entry| puts "#{entry.id} #{entry.type}" }
+listed.data.each { |entry| puts "#{entry.id} #{entry.type}" unless entry.type == :memory_store }
 
 # Detach a resource
 client.beta.sessions.resources.delete(resource.id, session_id: session.id)
@@ -229,7 +272,11 @@ client.beta.sessions.resources.delete(resource.id, session_id: session.id)
 
 ## List and Download Session Files
 
-> ℹ️ Listing and downloading files an agent wrote during a session is not yet documented for Ruby in this skill or in the apps source examples. See `shared/managed-agents-events.md` and the `anthropic` Ruby gem repository for the file list/download bindings.
+```ruby
+files = client.beta.files.list(scope_id: "sesn_abc123", betas: ["managed-agents-2026-04-01"])
+content = client.beta.files.download(files.data[0].id)
+File.binwrite("output.txt", content.read)
+```
 
 ---
 
@@ -257,10 +304,10 @@ client.beta.sessions.delete(session.id)
 ## MCP Server Integration
 
 ```ruby
-# Agent declares MCP server (no auth here — auth goes in a vault)
+# Agent declares MCP server (no auth here - auth goes in a vault)
 agent = client.beta.agents.create(
   name: "GitHub Assistant",
-  model: :"claude-opus-4-7",
+  model: :"claude-opus-5-6",
   mcp_servers: [
     {
       type: "url",
@@ -269,7 +316,14 @@ agent = client.beta.agents.create(
     }
   ],
   tools: [
-    {type: "agent_toolset_20260401"},
+    {
+      type: "agent_toolset_20260401",
+      default_config: {permission_policy: {type: "auto"}},
+      configs: [
+        {name: "web_fetch", enabled: false},
+        {name: "web_search", enabled: false}
+      ]
+    },
     {type: "mcp_toolset", mcp_server_name: "github"}
   ]
 )
@@ -278,6 +332,7 @@ agent = client.beta.agents.create(
 session = client.beta.sessions.create(
   agent: {type: "agent", id: agent.id, version: agent.version},
   environment_id: environment.id,
+  async_tools: {type: "enabled"},
   vault_ids: [vault.id]
 )
 ```
@@ -344,6 +399,7 @@ Mount a GitHub repository as a session resource (a vault holds the GitHub MCP cr
 session = client.beta.sessions.create(
   agent: agent.id,
   environment_id: environment.id,
+  async_tools: {type: "enabled"},
   vault_ids: [vault.id],
   resources: [
     {
