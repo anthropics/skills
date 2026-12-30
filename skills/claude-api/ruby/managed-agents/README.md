@@ -12,13 +12,17 @@ gem install anthropic
 
 ## Client Initialization
 
+> **Sign-in, through at least gem 2.22.0:** the client never renews an `ant auth login` sign-in. See `ruby/claude-api/README.md`.
+
 ```ruby
 require "anthropic"
 
-# Default (uses ANTHROPIC_API_KEY env var)
+# Default - resolves credentials from the environment:
+# ANTHROPIC_API_KEY, or ANTHROPIC_AUTH_TOKEN, or an `ant auth login` profile.
+# Prefer this for local dev; don't hardcode a key.
 client = Anthropic::Client.new
 
-# Explicit API key
+# Explicit API key (only when you must inject a specific key)
 client = Anthropic::Client.new(api_key: "your-api-key")
 ```
 
@@ -53,7 +57,7 @@ The examples on this page turn both web tools off. Set `enabled` to true on `web
 # 1. Create the agent (reusable, versioned)
 agent = client.beta.agents.create(
   name: "Coding Assistant",
-  model: :"claude-opus-5-5",
+  model: :"claude-opus-5-6",
   system_: "You are a helpful coding assistant.",
   tools: [
     {
@@ -71,10 +75,11 @@ agent = client.beta.agents.create(
 session = client.beta.sessions.create(
   agent: {type: "agent", id: agent.id, version: agent.version},
   environment_id: environment.id,
+  async_tools: {type: "enabled"},
   title: "Quickstart session"
 )
 puts "Session ID: #{session.id}"
-puts "Trace: https://platform.claude.com/workspaces/default/sessions/#{session.id}"  # swap 'default' for your workspace ID if the API key is not in the Default workspace
+puts "Trace: https://platform.claude.com/workspaces/default/agents/sessions/#{session.id}"  # swap 'default' for your workspace ID if the API key is not in the Default workspace
 ```
 
 ### Updating an Agent
@@ -152,7 +157,8 @@ stream.each do |event|
   in :"session.status_idle"
     break unless event.stop_reason.type == :requires_action # waiting on you, keep streaming
   in :"session.error"
-    puts "\n[Error: #{event.error&.message || "unknown"}]"
+    puts "\n[Error: #{event.error&.message || "unknown"}]" # work can stay open, so keep streaming
+  in :"session.status_terminated"
     break
   else
     # ignore other event types
@@ -164,7 +170,7 @@ end
 
 ### Reconnecting and Tailing
 
-When reconnecting mid-session, list past events first to dedupe, then tail live events. Answer paused calls as in the loop above, including an `ask` in the history that no `user.tool_confirmation` follows.
+When reconnecting mid-session, list past events first to dedupe, then tail live events. Answer paused calls as in the loop above, including an `ask` in the history that has no confirmation and no result.
 
 ```ruby
 require "set"
@@ -183,7 +189,7 @@ stream.each do |event|
   in :"agent.message"
     event.content.each { |block| print block.text }
   in :"session.status_idle"
-    # requires_action: answer the paused call as under Stream Events, then keep streaming
+    # requires_action: keep streaming; answer each call at its own event, as under Stream Events
     break unless event.stop_reason.type == :requires_action
   else
     # ignore other event types
@@ -195,7 +201,18 @@ end
 
 ## Provide Custom Tool Result
 
-> Note: The Ruby managed-agents bindings for `user.custom_tool_result` are not yet documented in this skill or in the apps source examples. Refer to `shared/managed-agents-events.md` for the wire format and the `anthropic` Ruby gem repository for the corresponding params.
+Check the event's `evaluated_permission` first: confirm an `ask` before running the tool, and never run or answer a `deny` (`shared/managed-agents-tools.md` -> Custom Tools).
+
+```ruby
+client.beta.sessions.events.send_(
+  session.id,
+  events: [{
+    type: "user.custom_tool_result",
+    custom_tool_use_id: "sevt_abc123", # the agent.custom_tool_use event's id
+    content: [{type: "text", text: "All 42 tests passed."}]
+  }]
+)
+```
 
 ---
 
@@ -221,6 +238,7 @@ puts "File ID: #{file.id}"
 session = client.beta.sessions.create(
   agent: agent.id,
   environment_id: environment.id,
+  async_tools: {type: "enabled"},
   resources: [
     {
       type: "file",
@@ -242,9 +260,9 @@ resource = client.beta.sessions.resources.add(
 )
 puts resource.id # "sesrsc_01ABC..."
 
-# List resources on the session
+# List resources on the session (a memory store entry has no id)
 listed = client.beta.sessions.resources.list(session.id)
-listed.data.each { |entry| puts "#{entry.id} #{entry.type}" }
+listed.data.each { |entry| puts "#{entry.id} #{entry.type}" unless entry.type == :memory_store }
 
 # Detach a resource
 client.beta.sessions.resources.delete(resource.id, session_id: session.id)
@@ -289,7 +307,7 @@ client.beta.sessions.delete(session.id)
 # Agent declares MCP server (no auth here - auth goes in a vault)
 agent = client.beta.agents.create(
   name: "GitHub Assistant",
-  model: :"claude-opus-5-5",
+  model: :"claude-opus-5-6",
   mcp_servers: [
     {
       type: "url",
@@ -314,6 +332,7 @@ agent = client.beta.agents.create(
 session = client.beta.sessions.create(
   agent: {type: "agent", id: agent.id, version: agent.version},
   environment_id: environment.id,
+  async_tools: {type: "enabled"},
   vault_ids: [vault.id]
 )
 ```
@@ -380,6 +399,7 @@ Mount a GitHub repository as a session resource (a vault holds the GitHub MCP cr
 session = client.beta.sessions.create(
   agent: agent.id,
   environment_id: environment.id,
+  async_tools: {type: "enabled"},
   vault_ids: [vault.id],
   resources: [
     {

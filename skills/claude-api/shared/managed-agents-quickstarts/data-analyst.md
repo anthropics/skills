@@ -16,7 +16,7 @@ Loads, explores, and visualizes data; builds reports and answers questions from 
 name: Data analyst
 description: Loads, explores, and visualizes data; builds reports and answers questions from datasets.
 model:
-  id: claude-opus-5-5
+  id: claude-opus-5-6
   effort: low
 mcp_servers:
   - name: amplitude

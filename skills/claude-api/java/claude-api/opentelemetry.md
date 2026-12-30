@@ -24,6 +24,11 @@ tracerProvider.close();
 ## Configure the SDK
 
 ```java
+import com.anthropic.core.RequestOptions;
+import com.anthropic.core.opentelemetry.OpenTelemetryContentMode;
+import com.anthropic.core.opentelemetry.OpenTelemetryOptions;
+import com.anthropic.core.opentelemetry.OpenTelemetryRequestOptions;
+
 // A client reads the environment variables only when built with fromEnv(). The system
 // properties anthropic.openTelemetry, anthropic.openTelemetryTracesContentMode and
 // anthropic.openTelemetryTracesMaxContentBytes take precedence over the environment.

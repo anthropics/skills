@@ -2,7 +2,7 @@
 
 Read this file when the user wants to manage their Anthropic organization programmatically: members and roles, invites, workspaces and workspace members, API keys, rate limit reports, usage and cost reports, service accounts, workload identity federation (WIF), or customer-managed encryption keys (CMEK). It also covers user profiles for end customers, which are a separate API (see User Profiles).
 
-The Admin API lives under `https://api.anthropic.com/v1/organizations/*`. It manages the organization itself - it does not send messages. As of **August 26, 2026** it is available in all seven SDKs (Python, TypeScript, C#, Go, Java, PHP, Ruby) under `client.beta.organization`, and in the `ant` CLI under `ant beta:organization`. Current SDK releases also have endpoints for Claude Enterprise organizations: the Claude Enterprise Analytics API (`.analytics`), RBAC groups and roles (`.rbac_groups`, `.rbac_roles`) and spend limits (`.spend_limits`). Claude Enterprise organizations call them with a scoped key that the primary owner creates in claude.ai with the matching scopes (custom-role reads use `read:members`), not an `sk-ant-admin` key. An early-access preview lets some Console organizations use their admin credential here instead, to set, read, list and delete spend limits on their organization and workspaces. The Usage and Cost Analytics API (`.analytics.usage`, `.analytics.cost`), which is separate from the Claude Enterprise Analytics API though it shares the `.analytics` accessor, serves Console and Claude Enterprise organizations alike: see Usage and Cost Analytics below. The Admin API's older usage and cost reports (`GET /v1/organizations/usage_report/messages`, `GET /v1/organizations/cost_report`) are legacy but still supported, and are **not** in the SDKs - call those with raw HTTP.
+The Admin API lives under `https://api.anthropic.com/v1/organizations/*`. It manages the organization itself - it does not send messages. It is available in every SDK (releases from **August 26, 2026** on) under `client.beta.organization`, and in the `ant` CLI under `ant beta:organization`. Current SDK releases also have endpoints for Claude Enterprise organizations: the Claude Enterprise Analytics API (`.analytics`), RBAC groups and roles (`.rbac_groups`, `.rbac_roles`) and spend limits (`.spend_limits`). Claude Enterprise organizations call them with a scoped key that the primary owner creates in claude.ai with the matching scopes (custom-role reads use `read:members`), not an `sk-ant-admin` key. An early-access preview lets some Console organizations use their admin credential here instead, to set, read, list and delete spend limits on their organization and workspaces. The Usage and Cost Analytics API (`.analytics.usage`, `.analytics.cost`), which is separate from the Claude Enterprise Analytics API though it shares the `.analytics` accessor, serves Console and Claude Enterprise organizations alike: see Usage and Cost Analytics below. The Admin API's older usage and cost reports (`GET /v1/organizations/usage_report/messages`, `GET /v1/organizations/cost_report`) are legacy but still supported, and are **not** in the SDKs - call those with raw HTTP.
 
 ## Authentication
 
@@ -11,21 +11,25 @@ Two kinds of credential, both read automatically by the default SDK client and t
 | Credential | Env var | HTTP header | Covers |
 | --- | --- | --- | --- |
 | Admin API key (`sk-ant-admin...`), or an organization-scoped API key linked to a user or service account | `ANTHROPIC_API_KEY` | `x-api-key` or `authorization: Bearer` | Most endpoints |
-| `org:admin` OAuth token | `ANTHROPIC_AUTH_TOKEN` | `authorization: Bearer` | Everything, including the OAuth-only endpoints |
+| `org:admin` OAuth token | `ANTHROPIC_AUTH_TOKEN` | `authorization: Bearer` | Nearly all Admin API endpoints of a Console organization, including the OAuth-only ones (for organization webhooks, see below). Not the Compliance API's Activity Feed, which takes an Admin API key |
 
 - **API key header:** the API accepts an API key in either header; the SDK and CLI releases that send API version `2026-10-21` send it as `authorization: Bearer`.
-- **OAuth-only endpoints:** service accounts, federation issuers, and federation rules reject API keys - they require an `org:admin` OAuth token.
-- **Precedence gotcha:** when both env vars are set, some clients prefer the API key. When using a bearer token, leave `ANTHROPIC_API_KEY` unset in that shell.
+- **OAuth-only endpoints:** service accounts, federation issuers, and federation rules reject API keys - they require an `org:admin` OAuth token. So do requests that create, change or delete a telemetry destination (`shared/opentelemetry.md`).
+- **Precedence gotcha:** when both env vars are set, the SDK and the CLI use the API key. When using a bearer token, leave `ANTHROPIC_API_KEY` unset in that shell.
 - Admin API keys are created in the Claude Console by organization admins.
-- Workspace-scoped API keys do not work on these endpoints (except `GET /v1/organizations/me`), and admin credentials do not work on the Messages API.
-- An `org:admin` token grants access to the whole organization regardless of any workspace binding.
+- Workspace-scoped API keys do not work on these endpoints (except `GET /v1/organizations/me`), and an Admin API key, or a token with only the `org:admin` scope, doesn't work on the Messages API.
+- On these endpoints, an `org:admin` token isn't confined to the workspace it's bound to, but one bound to a workspace other than the Default Workspace can't use the organization webhooks endpoints (`/v1/organizations/webhooks`). Use an Admin API key, or a token bound to the Default Workspace or to no workspace (for no workspace, log in under a new profile with `--scope "org:admin"` and no other scope, plus `--base-url https://api.anthropic.com` as below).
 
-**Interactive OAuth token** - log in with the `ant` CLI under a dedicated profile (keeps routine commands from running with elevated access), then export the token. Tokens are short-lived; on 401, re-run the export. Profile and scope mechanics (why `org:admin` needs an explicit `--scope`, switching profiles): `shared/anthropic-cli.md`.
+**Interactive OAuth token** - log in with the `ant` CLI under a dedicated profile (keeps routine commands from running with elevated access), then export the token. Tokens are short-lived; on 401, re-run the export. Profile and scope mechanics (`--admin` versus `--scope`, switching profiles): `shared/anthropic-cli.md`.
 
 ```bash
-ant auth login --profile admin --scope "org:admin"
+ant profile list   # note the active profile, marked *
+ant auth login --profile admin --scope "org:admin" --base-url https://api.anthropic.com
+ant profile set base_url https://api.anthropic.com --profile admin   # an existing profile keeps the base URL of its first login
+unset ANTHROPIC_BASE_URL   # otherwise a proxy or gateway named there gets the admin token
 export ANTHROPIC_AUTH_TOKEN=$(ant auth print-credentials --profile admin --access-token)
-# When done: unset ANTHROPIC_AUTH_TOKEN && ant profile activate default
+# When done: unset ANTHROPIC_AUTH_TOKEN, then ant profile activate <the profile marked before the login, or another if none or admin was marked>; with no other profile, env -u ANTHROPIC_BASE_URL ant auth logout --all (removes every profile and credential)
+# Then set ANTHROPIC_BASE_URL again if it was set, or close this shell: until then its calls skip that proxy or gateway
 ```
 
 **Automated workloads (CI)** - don't log in interactively. Create a federation rule with `oauth_scope: org:admin` targeting a service account whose `organization_role` is `admin` (this one rule must be created by a human in the Claude Console), then point the client at it with the federation env vars and construct it with no arguments - the SDK/CLI performs the token exchange automatically and refreshes before expiry:
@@ -36,6 +40,8 @@ export ANTHROPIC_ORGANIZATION_ID=<org-uuid>
 export ANTHROPIC_SERVICE_ACCOUNT_ID=svac_...       # optional: the rule's target service account
 export ANTHROPIC_IDENTITY_TOKEN_FILE=/path/to/jwt  # or ANTHROPIC_IDENTITY_TOKEN
 ```
+
+By default, a JWT with a `jti` claim (GitHub Actions tokens have one) is accepted once, so write a fresh one to the file before each new process and each refresh. For several `ant` commands, use a federation profile instead: it saves the access token between them.
 
 **curl** also needs an `anthropic-version` header on every request (for example `2026-10-21`).
 
@@ -88,8 +94,9 @@ Attaching a CMEK external key to a workspace is a workspace update: `client.beta
 | C# | `client.Beta.Organization.Users.List(new() { Limit = 10 })` | `await foreach (var u in page.Paginate())` auto-pages |
 | Go | `client.Beta.Organization.Users.ListAutoPaging(ctx, params)`; org info is `Organization.Get(ctx)` | `.Next()` / `.Current()` auto-pages |
 | Java | `client.beta().organization().users().list(params)` with builder params (`UserListParams.builder().limit(10).build()`) | `.autoPager()` auto-pages |
-| PHP | `$client->beta->organization->users->list(limit: 10)` | Raw single-page data call - iterate `->getItems()`; the SDK's auto-pagination helpers aren't wired up for these endpoints yet |
-| Ruby | `client.beta.organization.users.list(limit: 10)` | Raw single-page data call - iterate `.data`; the SDK's auto-pagination helpers aren't wired up for these endpoints yet |
+| PHP | `$client->beta->organization->users->list(limit: 10)` | `->pagingEachItem()` auto-pages (0.55.0+); `->getItems()` is one page |
+| Ruby | `client.beta.organization.users.list(limit: 10)` | `.auto_paging_each` auto-pages; `.data` is one page |
+| Rust | `client.beta().organization().users().list(UserListParams::new().limit(10))`, after `cargo add anthropic --features admin` | `.auto_pager()` auto-pages; `.await` returns one page |
 | CLI | `ant beta:organization:users list --limit 10` | On the member, invite, workspace, workspace-member, and API-key lists, `--limit` caps the results (unlike most `ant` list commands, where `--limit` sets the page size and `--max-items` caps - see `shared/anthropic-cli.md`) |
 | curl | `GET /v1/organizations/users?limit=10` | One page per request; cursor pagination per the Admin API reference |
 
@@ -138,7 +145,7 @@ client.beta.organization.workspaces.members.add(
 client.beta.organization.api_keys.update("apikey_...", status="inactive", name="New Key Name")
 
 # Rate limit reports (optional filters: model=..., group_type=...)
-client.beta.organization.rate_limits.list(model="claude-opus-5-5")
+client.beta.organization.rate_limits.list(model="claude-opus-5-6")
 client.beta.organization.workspaces.rate_limits.list("wrkspc_...")
 
 # Service accounts + WIF (org:admin OAuth token required)
@@ -151,12 +158,20 @@ issuer = client.beta.organization.federation.issuers.create(
 client.beta.organization.federation.rules.create(
     name="gha-deploy",
     issuer_id=issuer.id,
-    match={"subject_prefix": "repo:my-org/my-repo:ref:refs/heads/main",
-           "claims": {"repository_owner": "my-org"}},
+    # Match claims, not subject_prefix: GitHub writes the subject (sub) in several formats. Values are strings, so
+    # quote the IDs (gh api repos/OWNER/REPO --jq '.id, .owner.id'). Keep event_name: outsiders can start some other
+    # events on main. Any job started by a push to main matches, so protect main.
+    match={"audience": "https://api.anthropic.com",  # the workflow must request this audience
+           "claims": {"repository_id": "<repo-id>", "repository_owner_id": "<owner-id>",
+                      "ref": "refs/heads/main", "event_name": "push"}},
     target={"type": "service_account", "service_account_id": sa.id},
     workspace_id="wrkspc_...",
     oauth_scope="workspace:developer",
     token_lifetime_seconds=600,
+)
+# Token exchange needs the service account in the rule's workspace. It is already in the Default Workspace: skip this there
+client.beta.organization.service_accounts.workspaces.add(
+    sa.id, workspace_id="wrkspc_...", workspace_role="workspace_developer"
 )
 
 # CMEK: register, validate, then attach an external key to a workspace
@@ -171,9 +186,9 @@ client.beta.organization.workspaces.update("wrkspc_...", external_key_id=key.id)
 
 ## Usage and Cost Analytics (beta)
 
-`GET /v1/organizations/analytics/usage` (token and request counts) and `GET /v1/organizations/analytics/cost` (USD) report the organization's history by dimensions such as `model`, `workspace_id`, `api_key_id`, `service_tier`, `product` and `actor`. curl needs `anthropic-beta: analytics-usage-cost-2026-08-24` on every request, and `--globoff` for the `[]` in parameter names; the SDKs and `ant` send the header and fetch further pages for you: in PHP through `pagingEachItem()` and in Ruby through `auto_paging_each`, even though the Per-Language table gives single-page calls for those two languages. Full parameters and the migration tables from the older reports: the usage and cost analytics page under Live Docs below. Before the first query:
+`GET /v1/organizations/analytics/usage` (token and request counts) and `GET /v1/organizations/analytics/cost` (USD) report the organization's history by dimensions such as `model`, `workspace_id`, `api_key_id`, `service_tier`, `product` and `actor`. curl needs `anthropic-beta: analytics-usage-cost-2026-08-24` on every request, and `--globoff` for the `[]` in parameter names; the SDKs and `ant` send the header and fetch further pages for you: in PHP through `pagingEachItem()` and in Ruby through `auto_paging_each`. Full parameters and the migration tables from the older reports: the usage and cost analytics page under Live Docs below. Before the first query:
 
-- **Range:** `starting_at` is required, on or after 2026-01-01 and within the last 365 days; a request spans at most 31 days (24 hours with `1m` buckets), so split longer ranges. Both ends round down to a UTC bucket boundary, or to the hour with no bucket width, so to compare two reads, put both ends on a boundary that neither read moves, such as UTC midnight when one read uses `1d` buckets.
+- **Range:** `starting_at` is required, on or after 2026-01-01 and within the last 456 days; a request spans at most 31 days (24 hours with `1m` buckets), so split longer ranges. Both ends round down to a UTC bucket boundary, or to the hour with no bucket width, so to compare two reads, put both ends on a boundary that neither read moves, such as UTC midnight when one read uses `1d` buckets.
 - **Rows, not buckets:** `time_bucket_width` (`1m`, `1h`, `1d`) has no default, and setting it requires `ending_at`; without it, each combination of `group_by[]` values is one row covering the whole range. Rows are ranked by `order_by`, largest first; with a bucket width, `order_by=time` gives a time series, newest bucket first (`order=asc` for oldest first), and empty buckets have no row.
 - **Paging:** `limit` counts rows (default 20, max 1,000); the extra rows that splitting `/cost` by `cost_type` or `token_type` adds don't count toward it. With curl, repeat the request with the same parameters and `page=<next_page>` while `has_more` is true. An HTTP 410, from curl or an SDK iterator, means the cursor expired when the data refreshed: start again from the first page.
 - **Grouping:** up to five `group_by[]` dimensions; a dimension you don't group by is `null`. `/cost` can also split by `cost_type` and `token_type` (not counted in the five); the legacy cost report's `description` grouping is gone. Every filter works on both endpoints.
@@ -181,8 +196,8 @@ client.beta.organization.workspaces.update("wrkspc_...", external_key_id=key.id)
 - **Freshness:** data typically lands within 4 hours and can take up to 24 hours. Each response's `data_refreshed_at` marks where complete data ends; for stable results, set `ending_at` at or before one you have already seen. Closed months can still be revised; for billed amounts, use the invoice.
 - **Cost fields:** `amount` is the cost after discounts and before credits, and `list_amount` the list price, both decimal strings in cents. Requests under a Priority Tier commitment appear on `/usage` (`service_tier: "priority"`) but add zero token cost on `/cost`; the commitment fee isn't in this data.
 - **Credentials:** Console organizations use an Admin API key or `org:admin` OAuth token; Claude Enterprise organizations a `read:analytics` key. On Claude Platform on AWS, the IAM actions `ListAccountUsage` and `ListAccountCost` authorize the calls, and each request covers only the workspaces in its endpoint's region. On Claude Models on Google Cloud (Anthropic managed), use the organization-level base URL with the `usageAnalytics.list` (`/usage`) and `costAnalytics.list` (`/cost`) permissions.
-- **Legacy Admin API reports:** `GET /v1/organizations/usage_report/messages` and `GET /v1/organizations/cost_report` have no date floor: use them for dates before 2026-01-01 or more than 365 days back. Console organizations have both, Claude Models on Google Cloud (Anthropic managed) only the usage report, and Claude Platform on AWS neither. Their `limit` counts buckets (default 7, 24 or 60, at most 31, 168 or 1,440 for `1d`, `1h` or `1m`), so follow `next_page` while `has_more` is true. Paging can go faster, but repeated polling should stay at about once a minute. For today's tokens, use `usage_report/messages` with `bucket_width=1h` or `1m`: it lags by about 30 minutes, and a bucket appears only after it ends (with `1d` it stops at the last UTC midnight). `cost_report` is daily, stops at the last UTC midnight and, unlike `usage_report/messages`, leaves out Priority Tier costs. So today's dollars come only from `/analytics/cost`, up to its `data_refreshed_at`.
-- **Legacy Claude Enterprise reports:** `usage_report`, `cost_report`, `user_usage_report` and `user_cost_report` under `/v1/organizations/analytics/` are legacy too. They share the new endpoints' earliest date, 365-day lookback and 4-to-24-hour data delay, so they don't help with same-day or pre-2026 reads.
+- **Legacy Admin API reports:** `GET /v1/organizations/usage_report/messages` and `GET /v1/organizations/cost_report` have no date floor: use them for dates before 2026-01-01 or more than 456 days back. Console organizations have both, Claude Models on Google Cloud (Anthropic managed) only the usage report, and Claude Platform on AWS neither. Their `limit` counts buckets (default 7, 24 or 60, at most 31, 168 or 1,440 for `1d`, `1h` or `1m`), so follow `next_page` while `has_more` is true. Paging can go faster, but repeated polling should stay at about once a minute. For today's tokens, use `usage_report/messages` with `bucket_width=1h` or `1m`: it lags by about 30 minutes, and a bucket appears only after it ends (with `1d` it stops at the last UTC midnight). `cost_report` is daily, stops at the last UTC midnight and, unlike `usage_report/messages`, leaves out Priority Tier costs. So today's dollars come only from `/analytics/cost`, up to its `data_refreshed_at`.
+- **Legacy Claude Enterprise reports:** `usage_report`, `cost_report`, `user_usage_report` and `user_cost_report` under `/v1/organizations/analytics/` are legacy too. They share the new endpoints' earliest date, 456-day lookback and 4-to-24-hour data delay, so they don't help with same-day or pre-2026 reads.
 
 ## Organization Roles
 
@@ -204,9 +219,11 @@ These roles apply to Claude Console organizations. Claude Enterprise organizatio
 
 ## User Profiles (End-Customer Attribution)
 
-On the Claude API, the `/v1/user_profiles` endpoints take a normal API key, not an Admin API key. If the code serves end customers (a platform, a gateway, or resold API access), register each one once and attribute its requests, so a safety enforcement action can apply to that customer instead of the whole organization. `POST /v1/user_profiles` returns a `uprof_` ID: store it on your customer record, because the call isn't idempotent. Send the ID as the `anthropic-user-profile-id` header on every request for that customer (on Amazon Bedrock, as a top-level `user_profile_id` body field instead, and only on the models and endpoints that take it: elsewhere it can return a 400); the SDKs and the CLI have a `user_profile_id` argument for this, in each SDK's casing. A company that is your customer gets one profile, not one for each person there. Set `access_type: "passthrough"` for a customer that buys API access from you; leave it out (the default is `application`) for a customer that uses your product. Requests with no profile count as your own usage.
+To tag the calls in an existing project, read `shared/user-profiles.md` and follow it instead of this section.
 
-Amazon Bedrock, Vertex AI and Microsoft Foundry don't have these endpoints. Create the profiles in a Claude API organization. Before you send an ID, link your AWS account, Google Cloud project or the organization that holds your Foundry resource to it (on Foundry, only deployments hosted on Anthropic). On Bedrock and Vertex AI a successful response doesn't confirm that the ID matches a profile. Steps, and which Bedrock models and endpoints take the ID: `https://platform.claude.com/docs/en/manage-claude/user-profiles/platforms.md`.
+On the Claude API, the `/v1/user_profiles` endpoints take a Developer API key or a token with the `workspace:developer` scope, from a person or service account with the developer role or higher, not an Admin API key. If the code serves end customers (a platform, a gateway, or resold API access), register each one once and attribute its requests, so a safety enforcement action can apply to that customer instead of the whole organization. `POST /v1/user_profiles` returns a `uprof_` ID: store it on your customer record, because the call isn't idempotent. Send the ID as the `anthropic-user-profile-id` header on every request for that customer (on Amazon Bedrock, as a top-level `user_profile_id` body field instead, and only on the models and endpoints that take it: elsewhere it can return a 400); the SDKs and the CLI have a `user_profile_id` argument for this, in each SDK's casing. A company that is your customer gets one profile, not one for each person there. Set `access_type: "passthrough"` for a customer that buys API access from you; leave it out (the default is `application`) for a customer that uses your product. Requests with no profile aren't attributed to any customer.
+
+Amazon Bedrock, Vertex AI and Microsoft Foundry don't have these endpoints. Create the profiles in a Claude API organization (for Bedrock and Vertex AI, one on Claude Platform on AWS also works). Before you send an ID, link your AWS account, Google Cloud project or the organization that holds your Foundry resource to it (on Foundry, only deployments hosted on Anthropic). On Bedrock and Vertex AI a successful response doesn't confirm that the ID matches a profile. Steps, and which Bedrock models and endpoints take the ID: `https://platform.claude.com/docs/en/manage-claude/user-profiles/platforms.md`.
 
 ```python
 profile = client.user_profiles.create(  # TypeScript: client.userProfiles.create
@@ -215,7 +232,7 @@ profile = client.user_profiles.create(  # TypeScript: client.userProfiles.create
     external_user_details={"reference_id": "cust-123"},
 )
 message = client.messages.create(
-    model="claude-opus-5-5",
+    model="claude-opus-5-6",
     max_tokens=16000,
     messages=[{"role": "user", "content": "Hello"}],
     user_profile_id=profile.id,

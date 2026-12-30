@@ -15,7 +15,7 @@ Triages a Sentry alert, opens a Linear incident ticket, and runs the Slack war r
 ---
 name: Incident commander
 description: Triages a Sentry alert, opens a Linear incident ticket, and runs the Slack war room.
-model: claude-opus-5-5
+model: claude-opus-5-6
 mcp_servers:
   - name: sentry
     type: url

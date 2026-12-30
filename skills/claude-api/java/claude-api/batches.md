@@ -7,7 +7,7 @@ The Batches API (`POST /v1/messages/batches`) processes Messages API requests as
 - Up to 100,000 requests or 256 MB per batch
 - Most batches complete within 1 hour; maximum 24 hours
 - Results available for 29 days after creation
-- Most Messages API features work (vision, tools, caching, etc.); a batch request can't set `stream`, `speed`, `fallbacks` or `max_tokens: 0`, even where the builder has the method
+- Most Messages API features work (vision, tools, caching, etc.); a batch request can't set `stream`, `speed`, `fallbacks` or `max_tokens: 0`, even where the builder has the method, and can't use async tools (the wait tool, or `status` on a `tool_result`)
 - Results arrive in any order: key by `customId()`, never by position
 
 ---
@@ -24,7 +24,7 @@ MessageBatch batch = client.messages().batches().create(BatchCreateParams.builde
     .addRequest(BatchCreateParams.Request.builder()
         .customId("request-1")
         .params(BatchCreateParams.Request.Params.builder()
-            .model("claude-opus-5-5")
+            .model("claude-opus-5-6")
             .maxTokens(16000L)
             .addUserMessage("Summarize climate change impacts")
             .build())
@@ -86,4 +86,4 @@ client.messages().batches().list().autoPager().forEach(b -> System.out.println(b
 
 ## Beta Features in a Batch
 
-A batch that needs a beta feature goes through `client.beta().messages().batches()`. The params classes keep their names in `com.anthropic.models.beta.messages.batches` (`BatchCreateParams`, `BatchResultsParams`), so import the one matching the client path, and the result classes gain a `Beta` prefix (`BetaMessageBatch`, `BetaMessageBatchIndividualResponse`). `.addBeta(...)` goes on the outer `BatchCreateParams` builder, not on `Request.Params`. For example, `.addBeta("output-300k-2026-03-24")` raises the `max_tokens` cap to 300,000 for batches on supported models.
+A batch that needs a beta feature goes through `client.beta().messages().batches()`. The params classes keep their names in `com.anthropic.models.beta.messages.batches` (`BatchCreateParams`, `BatchResultsParams`), so import the one matching the client path, and the result classes gain a `Beta` prefix (`BetaMessageBatch`, `BetaMessageBatchIndividualResponse`). `.addBeta(...)` goes on the outer `BatchCreateParams` builder, not on `Request.Params`. For example, `.addBeta("output-300k-2026-03-24")` raises the `max_tokens` cap to 300,000 for batches on supported models (not Claude Opus 5.6 or Claude Sonnet 5.6).

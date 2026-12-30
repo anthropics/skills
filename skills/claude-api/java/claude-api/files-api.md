@@ -2,25 +2,24 @@
 
 ## Files API
 
-> **Out of beta.** In current SDKs `client.beta().files()` has breaking shape changes from previous versions, matching the stable `client.files()` - migrate per the Files API row in `shared/live-sources.md`. Examples below predate this.
+> **Out of beta.** Use `client.files()` with no beta header. This needs SDK 2.56.0 or later. `shared/beta-header-migration.md` says how to move older code off `files-api-2025-04-14`.
 
-Under `client.beta().files()`. This sample references the file from a message with the beta message types.
+Under `client.files()`. This sample references the file from a message.
 
 ```java
-import com.anthropic.models.beta.files.FileUploadParams;
-import com.anthropic.models.beta.files.BetaFileMetadata;
-import com.anthropic.models.beta.messages.BetaRequestDocumentBlock;
-import com.anthropic.models.beta.messages.BetaFileDocumentSource;
+import com.anthropic.models.files.FileMetadata;
+import com.anthropic.models.files.FileUploadParams;
+import com.anthropic.models.messages.DocumentBlockParam;
 import java.nio.file.Paths;
 
-BetaFileMetadata meta = client.beta().files().upload(
+FileMetadata meta = client.files().upload(
     FileUploadParams.builder()
         .file(Paths.get("/path/to/doc.pdf"))  // or .file(InputStream) or .file(byte[])
         .build());
 
-// Reference in a beta message:
-BetaRequestDocumentBlock doc = BetaRequestDocumentBlock.builder()
-    .source(BetaFileDocumentSource.builder().fileId(meta.id()).build())
+// Reference in a message:
+DocumentBlockParam doc = DocumentBlockParam.builder()
+    .fileSource(meta.id())
     .build();
 ```
 
@@ -43,4 +42,4 @@ FileMetadata temporary = client.files().upload(
 System.out.println(temporary.id() + " " + temporary.expiresAt()); // an Optional
 ```
 
-`expiresAt()` is empty for a file with no expiry. Use `client.files()` with no beta header, as here: requests that send `files-api-2025-04-14` don't get this field back. A message that references an expired file fails. Expiry isn't a guaranteed-deletion control: before relying on it for data handling, read File expiration in `https://platform.claude.com/docs/en/build-with-claude/files.md`.
+`expiresAt()` is empty for a file with no expiry. Use `client.files()` with no beta header, as here: requests that send `files-api-2025-04-14` get it back only when set. A message that references an expired file fails. Expiry isn't a guaranteed-deletion control: before relying on it for data handling, read File expiration in `https://platform.claude.com/docs/en/build-with-claude/files.md`.

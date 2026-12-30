@@ -21,7 +21,7 @@ var batch = await client.Messages.Batches.Create(new BatchCreateParams
             CustomID = "req-1",
             Params = new()
             {
-                Model = "claude-opus-5-5",
+                Model = "claude-opus-5-6",
                 MaxTokens = 1024,
                 Messages = [new UserMessageParam { Content = "Hello" }],
             },

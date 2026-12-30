@@ -10,7 +10,7 @@
 <dependency>
     <groupId>com.anthropic</groupId>
     <artifactId>anthropic-java</artifactId>
-    <version>3.16.0</version>
+    <version>3.24.0</version>
 </dependency>
 ```
 
@@ -19,7 +19,9 @@
 ```java
 import com.anthropic.client.okhttp.AnthropicOkHttpClient;
 
-// Default (uses ANTHROPIC_API_KEY env var)
+// Default - resolves credentials from the environment:
+// ANTHROPIC_API_KEY, or ANTHROPIC_AUTH_TOKEN, or an `ant auth login` profile.
+// Prefer this for local dev; don't hardcode a key.
 var client = AnthropicOkHttpClient.fromEnv();
 ```
 
@@ -63,12 +65,13 @@ import com.anthropic.models.beta.agents.BetaManagedAgentsModel;
 import com.anthropic.models.beta.agents.BetaManagedAgentsWebFetchToolConfigParams;
 import com.anthropic.models.beta.agents.BetaManagedAgentsWebSearchToolConfigParams;
 import com.anthropic.models.beta.sessions.BetaManagedAgentsAgentParams;
+import com.anthropic.models.beta.sessions.BetaManagedAgentsSessionAsyncToolsEnabledParams;
 import com.anthropic.models.beta.sessions.SessionCreateParams;
 
 // 1. Create the agent (reusable, versioned)
 var agent = client.beta().agents().create(AgentCreateParams.builder()
     .name("Coding Assistant")
-    .model(BetaManagedAgentsModel.of("claude-opus-5-5"))
+    .model(BetaManagedAgentsModel.of("claude-opus-5-6"))
     .system("You are a helpful coding assistant.")
     .addTool(BetaManagedAgentsAgentToolset20260401Params.builder()
         .defaultConfig(BetaManagedAgentsAgentToolsetDefaultConfigParams.builder()
@@ -86,10 +89,11 @@ var session = client.beta().sessions().create(SessionCreateParams.builder()
         .version(agent.version())
         .build())
     .environmentId(environment.id())
+    .asyncTools(BetaManagedAgentsSessionAsyncToolsEnabledParams.builder().build())
     .title("Quickstart session")
     .build());
 System.out.println("Session ID: " + session.id());
-System.out.println("Trace: https://platform.claude.com/workspaces/default/sessions/" + session.id()); // swap 'default' for your workspace ID if the API key is not in the Default workspace
+System.out.println("Trace: https://platform.claude.com/workspaces/default/agents/sessions/" + session.id()); // swap 'default' for your workspace ID if the API key is not in the Default workspace
 ```
 
 ### Updating an Agent
@@ -178,7 +182,8 @@ try (var stream = client.beta().sessions().events().streamStreaming(session.id()
             // requires_action: waiting on you, keep streaming
             if (!event.asSessionStatusIdle().stopReason().isRequiresAction()) break;
         } else if (event.isSessionError()) {
-            System.out.println("\n[Error]");
+            System.out.println("\n[Error]"); // work can stay open, so keep streaming
+        } else if (event.isSessionStatusTerminated()) {
             break;
         }
     }
@@ -187,7 +192,7 @@ try (var stream = client.beta().sessions().events().streamStreaming(session.id()
 
 ### Reconnecting and Tailing
 
-When reconnecting mid-session, list past events first to dedupe, then tail live events. Answer paused calls as in the loop above, including an `ask` in the history that no `user.tool_confirmation` follows. The cross-variant `id` field is read from the raw `_json()` value:
+When reconnecting mid-session, list past events first to dedupe, then tail live events. Answer paused calls as in the loop above, including an `ask` in the history that has no confirmation and no result. The cross-variant `id` field is read from the raw `_json()` value:
 
 ```java
 import com.anthropic.core.JsonValue;
@@ -210,7 +215,7 @@ try (var stream = client.beta().sessions().events().streamStreaming(session.id()
         if (event.isAgentMessage()) {
             event.asAgentMessage().content().forEach(block -> block.text().ifPresent(textBlock -> System.out.print(textBlock.text())));
         } else if (event.isSessionStatusIdle()) {
-            // requires_action: answer the paused call as under Stream Events, then keep streaming
+            // requires_action: keep streaming; answer each call at its own event, as under Stream Events
             if (!event.asSessionStatusIdle().stopReason().isRequiresAction()) break;
         }
     }
@@ -221,7 +226,19 @@ try (var stream = client.beta().sessions().events().streamStreaming(session.id()
 
 ## Provide Custom Tool Result
 
-> Note: The Java managed-agents bindings for `user.custom_tool_result` are not yet documented in this skill or in the apps source examples. Refer to `shared/managed-agents-events.md` for the wire format and the `anthropic-java` repository for the corresponding params types.
+Check the event's `evaluated_permission` first: confirm an `ask` before running the tool, and never run or answer a `deny` (`shared/managed-agents-tools.md` -> Custom Tools).
+
+```java
+import com.anthropic.models.beta.sessions.events.BetaManagedAgentsUserCustomToolResultEventParams;
+import com.anthropic.models.beta.sessions.events.EventSendParams;
+
+client.beta().sessions().events().send(session.id(), EventSendParams.builder()
+    .addEvent(BetaManagedAgentsUserCustomToolResultEventParams.builder()
+        .customToolUseId("sevt_abc123") // the agent.custom_tool_use event's id
+        .addTextContent("All 42 tests passed.")
+        .build())
+    .build());
+```
 
 ---
 
@@ -253,6 +270,7 @@ System.out.println("File ID: " + file.id());
 var session = client.beta().sessions().create(SessionCreateParams.builder()
     .agent(agent.id())
     .environmentId(environment.id())
+    .asyncTools(BetaManagedAgentsSessionAsyncToolsEnabledParams.builder().build())
     .addResource(BetaManagedAgentsFileResourceParams.builder()
         .fileId(file.id())
         .mountPath("/data.csv")
@@ -296,7 +314,28 @@ client.beta().sessions().resources().delete(resource.id(), ResourceDeleteParams.
 
 ## List and Download Session Files
 
-> Note: Listing and downloading files an agent wrote during a session is not yet documented for Java in this skill or in the apps source examples. See `shared/managed-agents-events.md` and the `anthropic-java` repository for the file list/download bindings.
+```java
+import com.anthropic.models.beta.files.FileListParams;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+
+var outDir = Files.createDirectories(Path.of("session_files", session.id()));
+var page = client.beta().files().list(FileListParams.builder()
+    .scopeId(session.id())
+    .addBeta("managed-agents-2026-04-01")
+    .build());
+for (var entry : page.autoPager()) {
+    if (!entry.downloadable().orElse(false)) continue; // the list also holds the files you mounted
+    // The agent or the uploader chose entry.filename(), so save by file ID.
+    try (var download = client.files().download(entry.id())) {
+        Files.copy(download.body(), outDir.resolve(entry.id()), StandardCopyOption.REPLACE_EXISTING);
+    }
+    System.out.println(entry.id() + " " + entry.filename());
+}
+```
+
+Output files can take a few seconds to be listed after the session goes idle (`shared/managed-agents-environments.md` -> Session outputs).
 
 ---
 
@@ -321,6 +360,22 @@ client.beta().sessions().delete(session.id());
 
 ---
 
+## Verify a Webhook
+
+`unwrap` checks the signature and timestamp and parses the event, or throws `AnthropicWebhookException`. A client built with `fromEnv()` reads the secret from `ANTHROPIC_WEBHOOK_SIGNING_KEY`. Event types and retries are in `shared/managed-agents-webhooks.md`.
+
+```java
+import com.anthropic.core.UnwrapWebhookParams;
+import com.anthropic.core.http.Headers;
+
+var webhookEvent = client.beta().webhooks().unwrap(UnwrapWebhookParams.builder()
+    .body(rawBody) // the request body as received, not re-serialized
+    .headers(Headers.builder().putAll(requestHeaders).build()) // Map<String, List<String>>
+    .build());
+```
+
+---
+
 ## MCP Server Integration
 
 ```java
@@ -330,7 +385,7 @@ import com.anthropic.models.beta.agents.BetaManagedAgentsUrlMcpServerParams;
 // Agent declares MCP server (no auth here - auth goes in a vault)
 var agent = client.beta().agents().create(AgentCreateParams.builder()
     .name("GitHub Assistant")
-    .model(BetaManagedAgentsModel.of("claude-opus-5-5"))
+    .model(BetaManagedAgentsModel.of("claude-opus-5-6"))
     .addMcpServer(BetaManagedAgentsUrlMcpServerParams.builder()
         .name("github")
         .url("https://api.githubcopilot.com/mcp/")
@@ -354,6 +409,7 @@ var session = client.beta().sessions().create(SessionCreateParams.builder()
         .version(agent.version())
         .build())
     .environmentId(environment.id())
+    .asyncTools(BetaManagedAgentsSessionAsyncToolsEnabledParams.builder().build())
     .addVaultId(vault.id())
     .build());
 ```
@@ -431,6 +487,7 @@ import com.anthropic.models.beta.sessions.BetaManagedAgentsGitHubRepositoryResou
 var session = client.beta().sessions().create(SessionCreateParams.builder()
     .agent(agent.id())
     .environmentId(environment.id())
+    .asyncTools(BetaManagedAgentsSessionAsyncToolsEnabledParams.builder().build())
     .addVaultId(vault.id())
     .addResource(BetaManagedAgentsGitHubRepositoryResourceParams.builder()
         .url("https://github.com/org/repo")
@@ -446,16 +503,16 @@ Multiple repositories on the same session:
 import java.util.List;
 
 var resources = List.of(
-    BetaManagedAgentsGitHubRepositoryResourceParams.builder()
+    SessionCreateParams.Resource.ofGitHubRepository(BetaManagedAgentsGitHubRepositoryResourceParams.builder()
         .url("https://github.com/org/frontend")
         .mountPath("/workspace/frontend")
         .authorizationToken("ghp_your_github_token")
-        .build(),
-    BetaManagedAgentsGitHubRepositoryResourceParams.builder()
+        .build()),
+    SessionCreateParams.Resource.ofGitHubRepository(BetaManagedAgentsGitHubRepositoryResourceParams.builder()
         .url("https://github.com/org/backend")
         .mountPath("/workspace/backend")
         .authorizationToken("ghp_your_github_token")
-        .build());
+        .build()));
 ```
 
 Rotating a repository's authorization token:
