@@ -1,11 +1,11 @@
 # Claude API - PHP
 
-> **Note:** The PHP SDK is the official Anthropic SDK for PHP. A beta tool runner is available via `$client->beta->messages->toolRunner()`. Structured output helpers are supported via `StructuredOutputModel` classes. Agent SDK is not available. Bedrock, Vertex AI, and Foundry clients are supported.
+> **Note:** The PHP SDK is the official Anthropic SDK for PHP. A beta tool runner is available via `$client->beta->messages->toolRunner()`. Structured output helpers are supported via `StructuredOutputModel` classes. Agent SDK is not available. Bedrock, Vertex AI, and Foundry clients are supported. Through at least 1.22.0, `MantleClient` and `Foundry\Client` have no `->beta` and don't take `StructuredOutputModel` classes, so use the manual tool loop and a raw schema with them.
 
 ## Installation
 
 ```bash
-composer require "anthropic-ai/sdk" "guzzlehttp/guzzle:^7"
+composer require "anthropic-ai/sdk" "guzzlehttp/guzzle"
 ```
 
 ## Client Initialization
@@ -24,11 +24,11 @@ Timeouts, retries, raw responses and headers, list paging: `php/claude-api/clien
 ```php
 use Anthropic\Bedrock\MantleClient;
 
-// Messages-API Bedrock endpoint. Reads AWS credentials from env.
+// Messages-API Bedrock endpoint. Reads AWS credentials from env, which needs `composer require aws/aws-sdk-php`.
 $client = new MantleClient(awsRegion: 'us-east-1');
 ```
 
-Model IDs on Bedrock take an `anthropic.` prefix - e.g. `model: 'anthropic.claude-opus-5-5'`. Claude Fable 5.2 and Claude Mythos 5.2 aren't on this client (SKILL.md -> Amazon Bedrock).
+Model IDs on Bedrock take an `anthropic.` prefix - e.g. `model: 'anthropic.claude-opus-5-5'`. Claude Opus 5.6, Claude Sonnet 5.6, Claude Fable 5.2 and Claude Mythos 5.2 aren't on this client (SKILL.md -> Amazon Bedrock).
 
 For a model older than Claude 4.7, pin `anthropic-ai/sdk` to 0.x (`composer require "anthropic-ai/sdk:^0.61"`): 1.0.0 and later send API version `2026-10-21`, which Bedrock accepts only for Claude 4.7 and later (SKILL.md -> Amazon Bedrock).
 
@@ -44,7 +44,7 @@ $client = Vertex\Client::fromEnvironment(
 );
 ```
 
-### Anthropic Foundry
+### Microsoft Foundry
 
 ```php
 use Anthropic\Foundry;
@@ -62,7 +62,7 @@ $client = Foundry\Client::fromEnvironment(
 
 ```php
 $message = $client->messages->create(
-    model: 'claude-opus-5-5',
+    model: 'claude-opus-5-6',
     maxTokens: 16000,
     messages: [
         ['role' => 'user', 'content' => 'What is the capital of France?'],
@@ -101,9 +101,9 @@ foreach ($message->content as $block) {
 use Anthropic\Messages\ThinkingBlock;
 
 $message = $client->messages->create(
-    model: 'claude-opus-5-5',
+    model: 'claude-opus-5-6',
     maxTokens: 16000,
-    thinking: ['type' => 'adaptive', 'display' => 'summarized'], // display opt-in: default is omitted (empty thinking text) on Fable 5/5.1/5.2, Mythos 5/5.1/5.2, Claude Opus 5.5, Claude Opus 5, Opus 4.8/4.7, Claude Sonnet 5.5, and Claude Sonnet 5
+    thinking: ['type' => 'adaptive', 'display' => 'summarized'], // display opt-in: default is omitted (empty thinking text) on Fable 5/5.1/5.2, Mythos 5/5.1/5.2, Opus 4.7+, and Sonnet 5+
     messages: [
         ['role' => 'user', 'content' => 'Solve: 27 * 453'],
     ],
@@ -121,8 +121,8 @@ foreach ($message->content as $block) {
 }
 ```
 
-> **Fable / Mythos 5/5.1/5.2, Claude Opus 5.5, Claude Opus 5, Opus 4.8, Opus 4.7, Opus 4.6, and Sonnet 4.6:** Use adaptive thinking (above). `['type' => 'enabled', 'budgetTokens' => N]` is removed on Fable / Mythos 5/5.1/5.2, Claude Opus 5.5, Claude Opus 5, Opus 4.8, and 4.7 (400 if sent); deprecated on Opus 4.6 and Sonnet 4.6.
-> **Claude Opus 5.5:** thinking is always on - omit `thinking:` (or send `['type' => 'adaptive']`, which is equivalent); `['type' => 'disabled']` returns a 400 at every effort, as does a thinking budget. Control depth with the `outputConfig:` effort instead - the default is `medium` on this model, where Claude Opus 5 defaults to `high`.
+> **Fable / Mythos 5/5.1/5.2, Opus 4.6+, and Sonnet 4.6+:** Use adaptive thinking (above). `['type' => 'enabled', 'budgetTokens' => N]` is removed on Fable / Mythos 5/5.1/5.2, Opus 4.7+, and Sonnet 5+ (400 if sent); deprecated on Opus 4.6 and Sonnet 4.6.
+> **Claude Opus 5.6, Claude Sonnet 5.6, Claude Opus 5.5:** thinking is always on - omit `thinking:` (or send `['type' => 'adaptive']`, which is equivalent); `['type' => 'disabled']` returns a 400 at every effort, as does a thinking budget. Control depth with the `outputConfig:` effort instead - the default is `medium` on these, where Claude Opus 5 defaults to `high`.
 > **Claude Opus 5:** thinking is on by default - omitting `thinking:` runs adaptive (`['type' => 'adaptive']` is equivalent), unlike Opus 4.8/4.7 where omitting it meant no thinking. `['type' => 'disabled']` is accepted only at effort `high` or lower; pairing it with `xhigh`/`max` returns a 400.
 > **Older models:** Use `thinking: ['type' => 'enabled', 'budgetTokens' => N]` (budget must be < `maxTokens`, min 1024).
 
@@ -136,7 +136,7 @@ foreach ($message->content as $block) {
 
 ```php
 $message = $client->messages->create(
-    model: 'claude-opus-5-5',
+    model: 'claude-opus-5-6',
     maxTokens: 16000,
     system: [
         ['type' => 'text', 'text' => $longSystemPrompt, 'cacheControl' => ['type' => 'ephemeral']],
@@ -162,7 +162,7 @@ if ($message->stopReason === 'refusal' && $message->stopDetails !== null) {
 }
 ```
 
-**Refusal fallbacks (Claude Fable 5.2) - opt in by default.** Fallbacks are opt-in: without them a refused request simply stops. New `claude-fable-5-2` code should include the server-side `fallbacks` parameter (beta header `server-side-fallback-2026-07-01`, fallback model `claude-opus-4-8`, on the beta messages call) by default. The exact PHP binding (and the client-side middleware for providers without server-side support) is not documented here - fetch the PHP SDK repo's `examples/` from `shared/live-sources.md`; full semantics in `shared/model-migration.md` -> Migrating to Claude Fable 5.1 -> `refusal` stop reason.
+**Refusal fallbacks (Claude Fable 5.2) - opt in by default.** Fallbacks are opt-in: without them a refused request simply stops. New `claude-fable-5-2` code should include the server-side `fallbacks` parameter (beta header `server-side-fallback-2026-07-01`, fallback model `claude-opus-4-8`, on the beta messages call) by default. Pass `fallbacks: [['model' => 'claude-opus-4-8']], betas: ['server-side-fallback-2026-07-01']` to `$client->beta->messages->create()`. For providers without server-side support, the SDK retries `->beta->messages` calls for you: give the client `requestOptions: ['middleware' => [new RefusalFallbackMiddleware([['model' => 'claude-opus-4-8']])]]`, using that provider's model ID, and pass one `new BetaFallbackState()` per conversation as `requestOptions: ['fallbackState' => $state]` (both in `Anthropic\Lib\Middleware`; on `MantleClient` and `Foundry\Client`, write the retry yourself). Full semantics in `shared/model-migration.md` -> Migrating to Claude Fable 5.1 -> `refusal` stop reason.
 
 ---
 

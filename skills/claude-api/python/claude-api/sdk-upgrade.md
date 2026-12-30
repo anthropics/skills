@@ -4,7 +4,7 @@
 
 `anthropic` 1.x is deliberately a small step from the last 0.x release: no method was restructured and no new pattern is required. Long-deprecated surface was removed, the HTTP layer moved from `httpx` to its maintained fork `httpx2`, and the minimum Python version is now 3.10. Almost every required edit is mechanical, and a type checker flags nearly all of them once 1.x is installed - which makes `pyright` / `mypy` output a good cross-check for the inventory below.
 
-The SDK repository's `MIGRATION.md` is the authoritative change list - fetch it (URL in `shared/live-sources.md` -> SDK major-version upgrade guides) when you can, and if it disagrees with this file, follow `MIGRATION.md` and say so in your report. The other Python files in this skill may still show 0.x-era details; for a project on 1.x, this file takes precedence.
+The SDK repository's `MIGRATION.md` is the authoritative change list - fetch it (URL in `shared/live-sources.md` -> SDK major-version upgrade guides) when you can, and if it disagrees with this file, follow `MIGRATION.md` and say so in your report. The other Python files in this skill are written for the newest release; for a project on 1.x, this file takes precedence.
 
 
 ---
@@ -162,18 +162,18 @@ print(completion.completion)
 
 # After
 message = client.messages.create(
-    model="claude-opus-5-5",
+    model="claude-opus-5-6",
     max_tokens=256,
     messages=[{"role": "user", "content": "Why is the sky blue?"}],
 )
 print("".join(block.text for block in message.content if block.type == "text"))
 ```
 
-**[DECIDE] The model.** Code still on Text Completions usually pins a retired model (`claude-2.x`, `claude-instant-*`), which 404s regardless of SDK version. Keep a model that is still served; otherwise switch to `claude-opus-5-5` so the code runs, say so prominently in the report, and point the user at `/claude-api migrate` for validating prompts against the new model - a completions-era prompt is exactly what `shared/prompt-audit.md` exists for.
+**[DECIDE] The model.** Code still on Text Completions usually pins a retired model (`claude-2.x`, `claude-instant-*`), which 404s regardless of SDK version. Keep a model that is still served; otherwise switch to `claude-opus-5-6` so the code runs, say so prominently in the report, and point the user at `/claude-api migrate` for validating prompts against the new model - a completions-era prompt is exactly what `shared/prompt-audit.md` exists for.
 
 ## Step 6: Removed request parameters
 
-- **[BREAKS] `temperature`, `top_p`, `top_k`** are no longer accepted by `messages.create()` / `.stream()` / `.parse()`, their `beta.messages` counterparts, or `beta.messages.tool_runner()` (passing them is a `TypeError`), and are gone from the per-request `params` TypedDict of `messages.batches.create()` (a type checker flags the key; at runtime the SDK still forwards it). Delete them - they are gone from the 1.x signatures, not from API version `2023-06-01` (on `2026-10-21` the API rejects all three on every model - `shared/api-version-migration.md`), and whether a model still honours them is a model question (`shared/model-migration.md`): Opus 4.7 and later return a 400 for any request that carries one (the default value included), Claude Sonnet 5.5, Claude Sonnet 5, and Claude Haiku 5.5 reject non-default values, and every still-served model before those accepts them - the Claude 4.6 / 4.5 line (Opus 4.6, Sonnet 4.6, Haiku 4.5, and, until it retires on 2027-01-22, Opus 4.5) and, on Amazon Bedrock and Google Cloud Vertex AI, older models each platform still serves (those platforms set their own retirement schedules). So **[DECIDE]** when the code will still send `2023-06-01` after the upgrade, the call pins one of those accepting models, and it visibly depends on the setting (a documented determinism requirement, an A/B on temperature), move it into `extra_body` instead of deleting it - `extra_body={"temperature": 0.2}` is merged into the request JSON as-is - and for a `messages.batches.create()` request leave the key in that request's `params` dict (it is forwarded, see above). A call that pins a model its platform has retired (for the Claude API, `shared/models.md` -> Retired Models, or Deprecated Models once its Retires date has passed) is the `migrate` flow's problem first: it needs a replacement model, and the replacement decides whether the setting survives. Say which calls kept a setting this way in the report. When a test existed only to assert that these parameters pass through, keep it meaningful by asserting on parameters that still exist (`stop_sequences`, `metadata`, `service_tier`, `max_tokens`) rather than deleting it.
+- **[BREAKS] `temperature`, `top_p`, `top_k`** are no longer accepted by `messages.create()` / `.stream()` / `.parse()`, their `beta.messages` counterparts, or `beta.messages.tool_runner()` (passing them is a `TypeError`), and are gone from the per-request `params` TypedDict of `messages.batches.create()` (a type checker flags the key; at runtime the SDK still forwards it). Delete them - they are gone from the 1.x signatures, not from API version `2023-06-01` (on `2026-10-21` the API rejects all three on every model - `shared/api-version-migration.md`), and whether a model still honours them is a model question (`shared/model-migration.md`): Opus 4.7 and later return a 400 for any request that carries one (the default value included), Claude Sonnet 5.6, Claude Sonnet 5.5, Claude Sonnet 5, and Claude Haiku 5.5 reject non-default values, and every still-served model before those accepts them - the Claude 4.6 / 4.5 line (Opus 4.6, Sonnet 4.6, Haiku 4.5, and, until it retires on 2027-01-22, Opus 4.5) and, on Amazon Bedrock and Google Cloud Vertex AI, older models each platform still serves (those platforms set their own retirement schedules). So **[DECIDE]** when the code will still send `2023-06-01` after the upgrade, the call pins one of those accepting models, and it visibly depends on the setting (a documented determinism requirement, an A/B on temperature), move it into `extra_body` instead of deleting it - `extra_body={"temperature": 0.2}` is merged into the request JSON as-is - and for a `messages.batches.create()` request leave the key in that request's `params` dict (it is forwarded, see above). A call that pins a model its platform has retired (for the Claude API, `shared/models.md` -> Retired Models, or Deprecated Models once its Retires date has passed) is the `migrate` flow's problem first: it needs a replacement model, and the replacement decides whether the setting survives. Say which calls kept a setting this way in the report. When a test existed only to assert that these parameters pass through, keep it meaningful by asserting on parameters that still exist (`stop_sequences`, `metadata`, `service_tier`, `max_tokens`) rather than deleting it.
 
   ```python
   # Before
@@ -215,7 +215,10 @@ print("".join(block.text for block in message.content if block.type == "text"))
 
   # After
   with client.messages.stream(..., output_format=Order) as stream:
-      order = stream.get_final_message().parsed_output
+      message = stream.get_final_message()
+  if message.stop_reason != "end_turn":
+      raise RuntimeError(f"No structured output: {message.stop_reason}")
+  order = message.parsed_output
   ```
 
   A `parse(..., stream=False)` just loses the argument.

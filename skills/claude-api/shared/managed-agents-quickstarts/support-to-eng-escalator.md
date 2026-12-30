@@ -16,7 +16,7 @@ Reads an Intercom conversation, reproduces the bug, and files a linked Jira issu
 name: Support-to-eng escalator
 description: Reads an Intercom conversation, reproduces the bug, and files a linked Jira issue with repro steps.
 model:
-  id: claude-opus-5-5
+  id: claude-opus-5-6
   effort: low
 mcp_servers:
   - name: intercom

@@ -2,7 +2,7 @@
 
 > **Invoked via `/claude-api managed-agents-onboard <quickstart-name>`?** The name is one of the templates on the Console's quickstart page, kept one per file in `shared/managed-agents-quickstarts/`. This flow builds the same agent, asks what the Console asks, in the same order, and does it with files under `agents/` and the `ant` CLI. A URL after the subcommand -> `shared/managed-agents-onboarding-from-url.md`. Nothing, or a description that fits no template -> `shared/managed-agents-onboarding.md`.
 
-**This guide holds the questions. `shared/managed-agents-onboarding-from-url.md` holds the mechanics**: §3 the proposal checklist, §4 the file layout and `ant apply` filename rules, §5 apply, credentials, pause and smoke test, §6 hand-off. Read it too ("from-url §N" below). Same floor: **`ant` 1.34.0 or later** (1.40.0 when an agent file lists other agents' files by path, from-url §4), 1.42.0 on Claude Platform on AWS, or the latest (1.43.0 or later) on Claude Models on Google Cloud (Anthropic managed).
+**This guide holds the questions. `shared/managed-agents-onboarding-from-url.md` holds the mechanics**: §3 the proposal checklist, §4 the file layout and `ant apply` filename rules, §5 apply, credentials and smoke test, §6 hand-off. Read it too ("from-url §N" below), and start with the CLI check at its top.
 
 **Which names exist: list the directory.** The stem of each file is a name, and the `console_key` in its frontmatter is accepted too. The argument has to equal one of those once lowercased, with spaces and `_` read as `-`: letters, digits and hyphens only. **Never join the argument into a path**, never answer from memory, and never build a "quickstart" that has no file. Anything else: show the names with their one-line descriptions, say which is closest, and ask.
 
@@ -131,7 +131,7 @@ SID=$(ant beta:sessions create --transform id -r < agents/<name>/session.yaml)
 ```
 
    - **Message first, outcome second, in the one request.** That is what the Console sends. These outcomes describe the result in general terms ("answers the user's question"), so the question itself has to arrive as the message. It is the exception to "an outcome replaces the kickoff message" in `shared/managed-agents-outcomes.md`.
-   - In a body piped to `ant`, a string that starts with `@` is read as a file: write a leading `@` as `\@`.
+   - In a body sent on stdin, a string that starts with `@` is read as a file: write a leading `@` as `\@`.
    - Print the session's Console URL (`shared/managed-agents-core.md`). A 403: say the key can't start sessions, skip the test, go to step 6.
 3. **Say in one line** what was sent, and if an outcome was, what it asks for and that a grader scores the result against its rubric.
 4. **Watch:** `ant beta:sessions connect <session-id>` in the user's terminal. Don't move on while it runs. **"Stop":** send `{type: user.interrupt}`, then `ant beta:sessions archive --session-id "$SID"`. A run that ends by itself is left as it is.
@@ -147,14 +147,14 @@ SID=$(ant beta:sessions create --transform id -r < agents/<name>/session.yaml)
    - Drop `Skip for now` only if they chose `Run it on a schedule` in 6.1. `Skip for now` -> one sentence, no deployment file, step 7.
    - **If the ready check found a value nothing supplies, ask for it here** and put it in the starting message: a scheduled run has nobody to ask.
 4. **Confirm in words before writing:** the deployment's name, the schedule, the full starting message, the environment, the vault, "up to $5.00 per run", and the next few run times -> `Create deployment`.
-   - **Template has a deployment section:** write that block, with the chosen schedule. **It has none:** same shape, a short name, cron from the choice with a single number in the minute field, the machine's timezone, a starting message based on the test's first message, the same budget.
+   - **Template has a deployment section:** write that block, with the chosen schedule commented out. **It has none:** same shape, a short name, cron from the choice with a single number in the minute field, the machine's timezone, a starting message based on the test's first message, the same budget.
    - Swap in the `env_...` or `vlt_...` ID where an existing resource was picked. `agent: ./agent.md` pins the deployment to the version just applied, as the Console does.
-5. **from-url §5.3 as it stands:** fill `vault_ids`, dry-run, then **apply and pause in one command**. The Console's deployment is live at once; this one waits for a yes. Say so.
-6. **"Turn it on?"** -> `Turn it on` (unpause) / `Run it once first` (`ant beta:deployments run`, from-url §5.4) / `Leave it paused`. **Name any server still without a credential before offering this**: a test may skip one, a schedule shouldn't.
+5. **from-url §5.3 as it stands:** fill `vault_ids`, dry-run, apply. The Console's deployment is live at once; this one waits for a yes. Say so.
+6. **"Turn it on?"** -> `Turn it on` / `Run it once first` (then ask again) / `Leave it off`, by from-url §5.4. **Name any server still without a credential before offering this**: a test may skip one, a schedule shouldn't.
 
 ## 7. Integrate
 
 1. **One short paragraph.** No deployment: create a session with the agent and environment IDs, send user messages, stream events, react when it goes idle. Deployment: each run creates a session; list the runs, then stream or message any run's session. Dynamic workflows: also `workflow_run.*` events (`shared/managed-agents-multiagent.md` § Following a run).
 2. **Print the commands with the real IDs** from `claude-lock.json`: `ant beta:sessions create < agents/<name>/session.yaml`, `ant beta:sessions connect <session-id>`, and with a deployment `ant beta:deployment-runs list --deployment-id <id>`.
 3. **Offer** `Scaffold a minimal app` (Block 2 of `shared/managed-agents-onboarding.md` §5) / `Done`. **This is the only step that needs a language**: use the project's, and ask only if none was detected and they pick the app.
-4. **from-url §6 hand-off**, plus: skipped credentials, and **every place this differed from the Console** - no wildcard hosts, credentials entered in the user's own terminal, nothing created before a yes, the deployment paused until they turn it on.
+4. **from-url §6 hand-off**, plus: skipped credentials, and **every place this differed from the Console** - no wildcard hosts, credentials entered in the user's own terminal, nothing created before a yes, the schedule off until they turn it on.

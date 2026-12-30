@@ -20,7 +20,7 @@ string imageData = Convert.ToBase64String(File.ReadAllBytes("chart.png"));
 
 var response = await client.Messages.Create(new MessageCreateParams
 {
-    Model = "claude-opus-5-5",
+    Model = "claude-opus-5-6",
     MaxTokens = 1024,
     Messages =
     [
@@ -56,7 +56,7 @@ AnthropicClient client = new();
 
 var response = await client.Messages.Create(new MessageCreateParams
 {
-    Model = "claude-opus-5-5",
+    Model = "claude-opus-5-6",
     MaxTokens = 1024,
     Messages =
     [
@@ -130,7 +130,7 @@ AnthropicClient client = new();
 List<MessageParam> messages = [new UserMessageParam { Content = "Review process() in utils.py." }];
 var first = await client.Messages.Create(new MessageCreateParams
 {
-    Model = "claude-opus-5-5", MaxTokens = 1024, System = "You are a code reviewer.", Messages = messages,
+    Model = "claude-opus-5-6", MaxTokens = 1024, System = "You are a code reviewer.", Messages = messages,
 });
 
 messages.Add(new AssistantMessageParam { Content = first.Content.Select(b => new ContentBlockParam(b.Json)).ToList() });
@@ -139,7 +139,7 @@ messages.Add(new SystemMessageParam { Content = "From now on, include type annot
 
 var second = await client.Messages.Create(new MessageCreateParams
 {
-    Model = "claude-opus-5-5", MaxTokens = 1024, System = "You are a code reviewer.", Messages = messages,
+    Model = "claude-opus-5-6", MaxTokens = 1024, System = "You are a code reviewer.", Messages = messages,
 });
 Console.WriteLine(second.ID);
 ```
@@ -169,7 +169,7 @@ var otherWorkspace = client.WithOptions(options => options with
 
 var message = await otherWorkspace.Messages.Create(new MessageCreateParams
 {
-    Model = "claude-opus-5-5",
+    Model = "claude-opus-5-6",
     MaxTokens = 1024,
     Messages = [new UserMessageParam { Content = "Hello" }],
 });
@@ -189,7 +189,7 @@ AnthropicClient client = new();
 
 using var response = await client.WithRawResponse.Messages.Create(new MessageCreateParams
 {
-    Model = "claude-opus-5-5",
+    Model = "claude-opus-5-6",
     MaxTokens = 1024,
     Messages = [new UserMessageParam { Content = "Hello" }],
 });
