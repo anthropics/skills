@@ -16,7 +16,7 @@ Parses unstructured text into a typed JSON schema.
 name: Structured extractor
 description: Parses unstructured text into a typed JSON schema.
 model:
-  id: claude-opus-5-5
+  id: claude-opus-5-6
   effort: low
 tools:
   - type: agent_toolset_20260401

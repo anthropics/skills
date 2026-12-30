@@ -47,7 +47,7 @@ $weatherTool = new BetaRunnableTool(
 $runner = $client->beta->messages->toolRunner(
     maxTokens: 16000,
     messages: [['role' => 'user', 'content' => 'What is the weather in Paris?']],
-    model: 'claude-opus-5-5',
+    model: 'claude-opus-5-6',
     tools: [$weatherTool],
 );
 
@@ -60,6 +60,8 @@ foreach ($runner as $message) {
 }
 ```
 
+Other request parameters aren't named arguments of `toolRunner()`: pass them as `extraParams: ['system' => '...', 'thinking' => ['type' => 'adaptive']]`. The PHP runner doesn't stream.
+
 ### Denying a tool call in the runner
 
 For human approval, use the manual loop below. If you use the runner, it yields each assistant message before it runs that message's tools. To deny a call, push that message's role and content, then a user message holding one `tool_result` per tool call: the runner sends those and never calls `run`. Without the `tool_result` it runs the tool. Pass each message as its own argument. To replace the whole history instead, call `setMessagesParams(['messages' => $history])`; a bare list is a fatal error. After a denied call, also set the container ID, as below, or the next request loses the code execution container. If the run uses Skills, set `['container' => ['id' => $message->container->id, 'skills' => $skills]]` instead. Set it only when you deny a call: calling `setMessagesParams()` also stops the runner from running that message's tools. On turns you don't change, recent SDK releases carry the container forward themselves.
@@ -68,7 +70,7 @@ For human approval, use the manual loop below. If you use the runner, it yields 
 $runner = $client->beta->messages->toolRunner(
     maxTokens: 16000,
     messages: [['role' => 'user', 'content' => 'Email the report to the team']],
-    model: 'claude-opus-5-5',
+    model: 'claude-opus-5-6',
     tools: [$sendEmail],
     maxIterations: 5,  // every request counts, denied turns included
 );
@@ -90,6 +92,29 @@ foreach ($runner as $message) {
             'isError' => true,
         ], $toolUses)],
     );
+}
+```
+
+### MCP Tools (Beta)
+
+`BetaMcp` turns the tools of an MCP server that you connect to yourself, such as a local one, into runner tools, so don't convert schemas or results by hand. It needs `composer require mcp/sdk`.
+
+```php
+use Anthropic\Lib\Tools\BetaMcp;
+use Mcp\Client\Transport\StdioTransport;
+
+$mcp = \Mcp\Client::builder()->build();
+$mcp->connect(new StdioTransport(command: 'mcp-server'));
+
+try {
+    $message = $client->beta->messages->toolRunner(
+        maxTokens: 16000,
+        messages: [['role' => 'user', 'content' => 'Use the available tools']],
+        model: 'claude-opus-5-6',
+        tools: BetaMcp::tools($mcp->listTools()->tools, $mcp),  // follow nextCursor if the server pages
+    )->runUntilDone();  // the final message
+} finally {
+    $mcp->disconnect();
 }
 ```
 
@@ -121,7 +146,7 @@ $pauses = 0;
 
 while (true) {
     $response = $client->messages->create(
-        model: 'claude-opus-5-5',
+        model: 'claude-opus-5-6',
         maxTokens: 16000,
         tools: $tools,
         messages: $messages,
@@ -205,23 +230,27 @@ class Person implements StructuredOutputModel
 }
 
 $message = $client->messages->create(
-    model: 'claude-opus-5-5',
+    model: 'claude-opus-5-6',
     maxTokens: 16000,
     messages: [['role' => 'user', 'content' => 'Generate a profile for Alice, age 30']],
     outputConfig: ['format' => Person::class],
 );
 
+if ($message->stopReason !== 'end_turn') {
+    throw new RuntimeException("no usable output: {$message->stopReason}");
+}
+
 $person = $message->parsedOutput();  // Person instance
 echo $person->name;
 ```
 
-Types are inferred from PHP type hints. Use `#[Constrained(description: '...')]` to add descriptions. Nullable properties (`?string`) become optional fields.
+Types are inferred from PHP type hints. An array of models also needs `#[Constrained(itemClass: Person::class)]` or `/** @var Person[] */`. Use `#[Constrained(description: '...')]` to add descriptions. Nullable properties (`?string`) become optional fields.
 
 ### Raw Schema
 
 ```php
 $message = $client->messages->create(
-    model: 'claude-opus-5-5',
+    model: 'claude-opus-5-6',
     maxTokens: 16000,
     messages: [['role' => 'user', 'content' => 'Extract: John (john@co.com), Enterprise plan']],
     outputConfig: [
@@ -241,8 +270,12 @@ $message = $client->messages->create(
     ],
 );
 
-// First text block contains valid JSON
-foreach ($message->content as $block) {
+if ($message->stopReason !== 'end_turn') {
+    throw new RuntimeException("no usable output: {$message->stopReason}");
+}
+
+// The last text block holds the JSON
+foreach (array_reverse($message->content) as $block) {
     if ($block->type === 'text') {
         $data = json_decode($block->text, true);
         break;
@@ -260,7 +293,7 @@ foreach ($message->content as $block) {
 use Anthropic\Beta\Messages\BetaRequestMCPServerURLDefinition;
 
 $response = $client->beta->messages->create(
-    model: 'claude-opus-5-5',
+    model: 'claude-opus-5-6',
     maxTokens: 16000,
     mcpServers: [
         BetaRequestMCPServerURLDefinition::with(
@@ -278,7 +311,7 @@ $response = $client->beta->messages->create(
 
 ```php
 $response = $client->beta->messages->create(
-    model: 'claude-opus-5-5',
+    model: 'claude-opus-5-6',
     maxTokens: 16000,
     outputConfig: ['taskBudget' => ['type' => 'tokens', 'total' => 64000]],
     tools: [...],
@@ -295,12 +328,12 @@ Send `diagnostics` on every request: a null previous ID on the first, the previo
 use Anthropic\Messages\DiagnosticsParam;
 
 $r1 = $client->messages->create(
-    model: 'claude-opus-5-5', maxTokens: 1024,
+    model: 'claude-opus-5-6', maxTokens: 1024,
     diagnostics: (new DiagnosticsParam)->withPreviousMessageID(null),
     messages: [...],
 );
 $r2 = $client->messages->create(
-    model: 'claude-opus-5-5', maxTokens: 1024,
+    model: 'claude-opus-5-6', maxTokens: 1024,
     diagnostics: (new DiagnosticsParam)->withPreviousMessageID($r1->id),
     messages: [...],
 );

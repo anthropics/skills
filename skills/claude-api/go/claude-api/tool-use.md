@@ -60,7 +60,7 @@ runner := client.Beta.Messages.NewToolRunner(
     []anthropic.BetaTool{weatherTool},
     anthropic.BetaToolRunnerParams{
         BetaMessageNewParams: anthropic.BetaMessageNewParams{
-            Model:     "claude-opus-5-5",
+            Model:     "claude-opus-5-6",
             MaxTokens: 16000,
             Messages: []anthropic.BetaMessageParam{
                 anthropic.NewBetaUserMessage(anthropic.NewBetaTextBlock("What's the weather in Paris?")),
@@ -93,11 +93,41 @@ for _, block := range message.Content {
 - `RunToCompletion()` for simple one-shot usage
 - `All()` iterator for processing each message in the conversation
 - `NextMessage()` for step-by-step iteration
-- Streaming variant via `NewToolRunnerStreaming()` with `AllStreaming()`
+- Streaming variant via `NewToolRunnerStreaming()` with `AllStreaming()` (sample in `streaming.md`)
+- Resumes a `pause_turn` by itself, and doesn't run a tool call that `max_tokens` cut off
+- `AddTools(tool)` / `RemoveTools(tool)` change the tools mid-run (put `anthropic.AnthropicBetaInlineTools2026_09_15` in `Betas`)
+- `CompactBeforeNextTurn(anthropic.BetaCompactionConfigUnionParam{})` replaces the history with a summary (put `anthropic.AnthropicBetaCompact2026_09_04` in `Betas`)
+
+### Tools from an MCP Server
+
+The SDK turns an MCP server's tools into runner tools, so don't convert their schemas or results yourself. Run `go get github.com/anthropics/anthropic-sdk-go/v2/mcp` first. For a remote server that the API can reach, see MCP Connector below.
+
+```go
+import (
+    "github.com/anthropics/anthropic-sdk-go/v2/mcp"
+    mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+mcpClient := mcpsdk.NewClient(&mcpsdk.Implementation{Name: "my-app", Version: "1.0.0"}, nil)
+session, err := mcpClient.Connect(ctx, &mcpsdk.CommandTransport{Command: exec.Command("mcp-server")}, nil)
+if err != nil { log.Fatal(err) }
+defer session.Close() // keep it open until the runner is done
+
+var tools []anthropic.BetaTool
+for mcpTool, err := range session.Tools(ctx, nil) {
+    if err != nil { log.Fatal(err) }
+    tool, err := mcp.NewBetaTool(mcpTool, session)
+    if err != nil { log.Fatal(err) }
+    tools = append(tools, tool)
+}
+runner := client.Beta.Messages.NewToolRunner(tools, anthropic.BetaToolRunnerParams{BetaMessageNewParams: params, MaxIterations: 5})
+```
 
 ### Manual Loop
 
 Use a manual loop when a tool call needs a person's approval first, or for custom logging or conditional execution: define tools with `ToolParam`, check `StopReason`, execute tools yourself, and feed `tool_result` blocks back. Otherwise use the tool runner above. If you already use the tool runner, gate approvals in the tool's handler (Denying a Tool Call in the Tool Runner, below); to inspect or validate, step the runner with `NextMessage()`/`All()` and read each message (its public `Params` field lets you adjust the next request).
+
+Async tools need a manual loop, because the tool runner doesn't support them. Follow `shared/async-tools.md`, not the loop below.
 
 Derived from `anthropic-sdk-go/examples/tools/main.go`.
 
@@ -137,7 +167,7 @@ func main() {
     pauses := 0
     for {
         resp, err := client.Messages.New(context.Background(), anthropic.MessageNewParams{
-            Model:     "claude-opus-5-5",
+            Model:     "claude-opus-5-6",
             MaxTokens: 16000,
             Messages:  messages,
             Tools:     tools,
@@ -298,7 +328,7 @@ skills := []anthropic.SkillParams{
 }
 
 response, err := client.Messages.New(ctx, anthropic.MessageNewParams{
-    Model:     "claude-opus-5-5",
+    Model:     "claude-opus-5-6",
     MaxTokens: 16000,
     Container: anthropic.MessageCreateParamsContainerUnion{
         OfContainers: &anthropic.ContainerParams{Skills: skills},
@@ -316,7 +346,7 @@ if err != nil {
 
 // Later request on the same container. response.Container.ID is "" when the response has none.
 next := anthropic.MessageNewParams{
-    Model:     "claude-opus-5-5",
+    Model:     "claude-opus-5-6",
     MaxTokens: 16000,
     Container: anthropic.MessageCreateParamsContainerUnion{
         OfContainers: &anthropic.ContainerParams{Skills: skills},
@@ -358,7 +388,7 @@ Needs both halves on `client.Beta.Messages.New`: `MCPServers` and a `BetaMCPTool
 
 ```go
 response, err := client.Beta.Messages.New(ctx, anthropic.BetaMessageNewParams{
-    Model:     "claude-opus-5-5",
+    Model:     "claude-opus-5-6",
     MaxTokens: 16000,
     Betas:     []anthropic.AnthropicBeta{anthropic.AnthropicBetaMCPClient2025_11_20},
     MCPServers: []anthropic.BetaRequestMCPServerURLDefinitionParam{
@@ -418,11 +448,11 @@ Server-side - no tool_result round-trip. The advisor model must be >= the execut
 
 ```go
 response, err := client.Beta.Messages.New(ctx, anthropic.BetaMessageNewParams{
-    Model:     "claude-sonnet-5-5", // executor
+    Model:     "claude-sonnet-5-6", // executor
     MaxTokens: 4096,
     Tools: []anthropic.BetaToolUnionParam{
         {OfAdvisorTool20260301: &anthropic.BetaAdvisorTool20260301Param{
-            Model: "claude-opus-5-5", // advisor
+            Model: "claude-opus-5-6", // advisor
         }},
     },
     Messages: []anthropic.BetaMessageParam{ /* ... */ },
