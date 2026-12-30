@@ -30,11 +30,11 @@ Your application stays the source of truth: keep every message yourself and buil
 
 The API does not store MCP server URLs or tokens, or the container `id`: send `mcp_servers` and `container` on every request that uses them.
 
-To change `system` or `tools`, start a new thread: send the full conversation in a create request with the new values. On Claude Fable 5.2, Claude Mythos 5.2, Claude Fable 5.1, Claude Mythos 5.1, Claude Opus 5.5, Claude Sonnet 5.5, and Claude Haiku 5.5, that change makes the `thinking` and `redacted_thinking` blocks already in the conversation invalid, and the create request can return a 400. To avoid it, leave every `thinking` and `redacted_thinking` block out of the conversation you send. The model then answers without that earlier reasoning. See the Preserved thinking page: `https://platform.claude.com/docs/en/build-with-claude/preserved-thinking.md`.
+To change `system` or `tools`, start a new thread: send the full conversation in a create request with the new values. On Claude Fable 5.2, Claude Mythos 5.2, Claude Fable 5.1, Claude Mythos 5.1, Claude Opus 5.6, Claude Opus 5.5, Claude Sonnet 5.6, Claude Sonnet 5.5, and Claude Haiku 5.5, that change makes the `thinking` and `redacted_thinking` blocks already in the conversation invalid, and the create request can return a 400. To avoid it, leave every `thinking` and `redacted_thinking` block out of the conversation you send. The model then answers without that earlier reasoning. See the Preserved thinking page: `https://platform.claude.com/docs/en/build-with-claude/preserved-thinking.md`.
 
 ## Use the SDK thread helper
 
-Prefer the SDK helper over sending `thread` yourself. It adds the beta header, creates the thread on the first turn, leaves `system` and `tools` out of continue requests, keeps the full conversation in memory, and replays it once on `thread_not_found`, `thread_already_continued` or `thread_continue_in_flight`. It keeps the conversation only in memory; if the conversation must outlive the process, keep your own copy. Only these SDK releases or later have the helper, the `thread` request parameter and the tool runner's `thread` option: Python `anthropic` 2.2.0, TypeScript `@anthropic-ai/sdk` 1.2.0, Go `github.com/anthropics/anthropic-sdk-go/v2` v2.2.0, Java 3.2.0, C# `Anthropic` 13.2.0, PHP 1.2.0, Ruby 2.2.0. If the installed SDK has no thread helper, ask the user before upgrading it (an upgrade across a major version or to a new API version goes through this skill's `upgrade` or `api-version` subcommand).
+Prefer the SDK helper over sending `thread` yourself. It adds the beta header, creates the thread on the first turn, leaves `system` and `tools` out of continue requests, keeps the full conversation in memory, and replays it once on `thread_not_found`, `thread_already_continued` or `thread_continue_in_flight`. It keeps the conversation only in memory; if the conversation must outlive the process, keep your own copy. Only these SDK releases or later have the helper, the `thread` request parameter and the tool runner's `thread` option: Python `anthropic` 2.2.0, TypeScript `@anthropic-ai/sdk` 1.2.0, Go `github.com/anthropics/anthropic-sdk-go/v2` v2.2.0, Java 3.2.0, C# `Anthropic` 13.2.0, PHP 1.2.0, Ruby 2.2.0. If the installed SDK has no thread helper, ask the user before upgrading it (an upgrade across a major version or to a new API version goes through this skill's `upgrade` or `api-version` subcommand). The Rust SDK has the `thread` parameter but no helper.
 
 ```python
 import anthropic
@@ -43,7 +43,7 @@ client = anthropic.Anthropic()
 
 # Creating the helper sends no request.
 thread = client.beta.messages.thread(
-    model="claude-opus-5-5",
+    model="claude-opus-5-6",
     max_tokens=16000,
     cache_control={"type": "ephemeral"},  # optional: cache each turn
     system="You are a support agent for Acme. Keep replies short.",
@@ -64,7 +64,7 @@ import Anthropic from "@anthropic-ai/sdk";
 const client = new Anthropic();
 
 const thread = client.beta.messages.thread({
-  model: "claude-opus-5-5",
+  model: "claude-opus-5-6",
   max_tokens: 16000,
   cache_control: { type: "ephemeral" },
   system: "You are a support agent for Acme. Keep replies short.",
@@ -108,7 +108,7 @@ def send(new_messages: list[BetaMessageParam]) -> BetaMessage:
     if threaded and previous_id is not None:
         try:
             reply = client.beta.messages.create(
-                model="claude-opus-5-5", max_tokens=16000, cache_control={"type": "ephemeral"},  # same fixed fields as the create request
+                model="claude-opus-5-6", max_tokens=16000, cache_control={"type": "ephemeral"},  # same fixed fields as the create request
                 messages=new_messages,  # only the new messages; no system or tools
                 thread={"type": "continue", "previous_message_id": previous_id},
                 betas=["message-threads-2026-08-12"],
@@ -123,7 +123,7 @@ def send(new_messages: list[BetaMessageParam]) -> BetaMessage:
     if reply is None and threaded:  # first turn, or replay: the full conversation in a new thread
         try:
             reply = client.beta.messages.create(
-                model="claude-opus-5-5", max_tokens=16000, cache_control={"type": "ephemeral"},
+                model="claude-opus-5-6", max_tokens=16000, cache_control={"type": "ephemeral"},
                 system=SYSTEM,
                 messages=history + new_messages,
                 thread={"type": "create"},
@@ -136,7 +136,7 @@ def send(new_messages: list[BetaMessageParam]) -> BetaMessage:
             threaded = False
     if reply is None:  # no thread for this conversation: send all of it on every turn
         reply = client.beta.messages.create(
-            model="claude-opus-5-5", max_tokens=16000, cache_control={"type": "ephemeral"},
+            model="claude-opus-5-6", max_tokens=16000, cache_control={"type": "ephemeral"},
             system=SYSTEM,
             messages=history + new_messages,
         )
@@ -154,12 +154,32 @@ send([{"role": "user", "content": "Hi! I have a question about an order."}])
 reply = send([{"role": "user", "content": "How long does standard shipping take?"}])
 ```
 
+## Async tools on a thread
+
+This section is for conversations that use async tools. `shared/async-tools.md` defines its terms (running result, late result, the wait tool).
+
+A message thread is short-lived, so a call that runs for minutes can outlive the thread. The request that sends the call's late result then returns a 404 error, and you replay the conversation. If that would happen to most of your late results, send the conversation without `thread`.
+
+Follow these rules:
+
+- **Declare the wait tool on the create request.** A continue request can't send `tools`.
+- **Put a late result first.** A late result goes in the continue request's first message. In that message, it goes before any text.
+- **Plan for a 404 error.** A continue request that sends a result can return a 404 error with the code `thread_not_found`. Plan for it each time you send a late result. It can happen even on a thread that you have just used. Some threads don't accept late results at all, and only this error tells you so.
+- **Replay to recover.** Replay the conversation from your own copy in a new create request that includes the result. A create request accepts every result that a request without `thread` accepts. The new thread can expire too, and on some threads each request with a later result returns the error again.
+- **Replay to change an earlier message.** "After a response that you leave out" in `shared/async-tools.md` has you change the `user` message that you sent last. On a thread, a later request can't change an earlier message. Edit your own copy and replay the conversation in a new thread.
+- **With the SDK's thread helper.** The helper's replay resends a running result or a late result as you sent it. A call to the helper can fail before a response starts. That includes an API error. The helper then drops the messages you gave to that call, so send them again.
+
+This paragraph is for a thread that sends the `compact_20260112` edit, in the one form that the docs page Compaction at a token threshold allows on a thread. If a call is still running at a `compaction` block, send the full conversation without `thread` but still with the `compact_20260112` edit: keep the messages before the block and pass the block back after them. Go on without `thread` until a later `compaction` block has a summary and no call is running at it. Then, start the next thread from that block alone. "When an async tool call is still running" on that page has the steps: `https://platform.claude.com/docs/en/build-with-claude/compaction-threshold.md`.
+
+The docs page Async tools with other features lists the results to expect the 404 error for: `https://platform.claude.com/docs/en/agents-and-tools/tool-use/async-tools-with-other-features.md`.
+
 ## Edge cases
 
 - **Streaming** - the response `id` arrives in `message_start`, but continue from it only after `message_stop` (a continue request sent earlier can return a 404). If a continue stream drops before `message_stop`, send the same continue request again; on `thread_already_continued` or `thread_continue_in_flight`, replay.
 - **`pause_turn`** - resume with a continue request from that response's `id` and `"messages": []`; on a 404, replay including the paused response. Don't send a new `user` message while paused.
 - **Refusal** (`stop_reason: "refusal"`) - don't continue the thread; start a new one that leaves out or rephrases the turn that led to it. The helper does this, and so does the loop above.
-- **Server-side `fallbacks`** - on the Claude API, send `fallbacks` on every request of a thread or on none (its value may change; adding or dropping it is a 400 `thread_fingerprint_mismatch`). A thread keeps one model, so a response with a `fallback_message` entry in `usage.iterations` is not stored: send the full conversation (that response and your next message) in a new create request, keeping the server-side fallback beta header. The helper does this. To stay on the fallback model instead, start a new thread with `model` set to the model in that `fallback_message` entry and without `fallbacks`.
+- **Output that never matches its schema** (`stop_reason: "schema_enforcement_failed"`, or an `error` event on a stream) - the API might not store the response, but the SDK helper can keep it. If you add a schema or strict tools to the loop above, leave that response out of `history` and start a new thread without it, rather than waiting for a 404 (`shared/tool-use-concepts.md` -> When output doesn't match the schema).
+- **Server-side `fallbacks`** - on the Claude API, send `fallbacks` on every request of a thread or on none (its value may change; adding or dropping it is a 400 `thread_fingerprint_mismatch`). A thread keeps one model, so a response with a `fallback_message` entry in `usage.iterations` is not stored: send the full conversation (that response and your next message) in a new create request, keeping the server-side fallback beta header. The helper does this. To stay on the fallback model instead, start a new thread with `model` set to the model in that `fallback_message` entry and without `fallbacks`. On a Claude Opus 5.6 or Claude Sonnet 5.6 thread, the API might skip fallback models with no error and return the refusal; to have them tried, send the full conversation without a thread. With a tool runner that uses a thread, turn it off (Tool runner, above).
 - **Prompt caching** - to cache each turn, send a top-level `cache_control` on every request; it is a fixed field. The API applies it to the last cacheable block of each request's `messages`, and nothing is cached until the full conversation, together with `system` and `tools`, reaches the minimum cacheable length. A request with `thread` can carry at most 4 `cache_control` breakpoints: the top-level one counts, and the create request's `system` and `tools` breakpoints count again on every continue request (a fifth returns a 400 `thread_unsupported_request`). You can't move or remove a breakpoint once sent. If you put breakpoints on message blocks yourself, strip them from earlier messages when you replay and keep one on the last block.
 - **Compacting a conversation** - a thread is append-only, so you can't replace its earlier turns with a summary. To compact a conversation, start a new thread from the summary: write the summary in your code, and send it as an ordinary message in a new create request, with `system` and `tools`.
 

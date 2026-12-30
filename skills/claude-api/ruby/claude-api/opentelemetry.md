@@ -28,7 +28,7 @@ client = Anthropic::Client.new(open_telemetry: {tracer_provider: OpenTelemetry.t
 quiet_client = Anthropic::Client.new(open_telemetry: false)
 
 message = client.messages.create(
-  model: "claude-opus-5-5",
+  model: "claude-opus-5-6",
   max_tokens: 1024,
   messages: [{role: "user", content: "Hello, Claude"}],
   request_options: {open_telemetry: {conversation_id: "conv_42"}}

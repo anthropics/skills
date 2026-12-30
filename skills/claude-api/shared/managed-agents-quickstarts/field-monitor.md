@@ -16,7 +16,7 @@ Scans software blogs for a topic and writes a weekly what-changed brief.
 name: Field monitor
 description: Scans software blogs for a topic and writes a weekly what-changed brief.
 model:
-  id: claude-opus-5-5
+  id: claude-opus-5-6
   effort: low
 mcp_servers:
   - name: notion

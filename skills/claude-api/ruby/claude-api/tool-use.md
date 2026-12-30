@@ -40,12 +40,39 @@ class GetWeather < Anthropic::BaseTool
 end
 
 client.beta.messages.tool_runner(
-  model: :"claude-opus-5-5",
+  model: :"claude-opus-5-6",
   max_tokens: 16000,
   tools: [GetWeather.new],
   messages: [{ role: "user", content: "What's the weather in San Francisco?" }]
 ).each_message do |message|
   puts message.content
+end
+```
+
+The SDK builds the JSON schema from the class, so don't write one. Fields are `required` or `optional`, and take `String`, `Integer`, `Float`, `Anthropic::Boolean`, `Anthropic::EnumOf[:a, :b]`, `Anthropic::ArrayOf[...]` or another `BaseModel`. `client.messages.create` takes the same `tools: [GetWeather.new]` and puts the typed input in each tool call's `block.parsed`.
+
+To stream every turn, replace `each_message` with `each_streaming { |stream| stream.text.each { print _1 } }`.
+
+### MCP Tools
+
+`Anthropic::Mcp.tools` turns an MCP server's tools into runner tools, so don't convert schemas or results yourself. It needs the `mcp` gem.
+
+```ruby
+require "mcp"
+
+transport = MCP::Client::Stdio.new(command: "mcp-server")
+begin
+  mcp_client = MCP::Client.new(transport: transport)
+  mcp_client.connect
+
+  client.beta.messages.tool_runner(
+    model: :"claude-opus-5-6",
+    max_tokens: 16000,
+    tools: Anthropic::Mcp.tools(mcp_client.tools, mcp_client),
+    messages: [{ role: "user", content: "Use the available tools" }]
+  ).each_message { |message| puts message.content }
+ensure
+  transport.close
 end
 ```
 
@@ -55,7 +82,7 @@ For human approval, use the manual loop below. If you use the runner, `each_mess
 
 ```ruby
 runner = client.beta.messages.tool_runner(
-  model: :"claude-opus-5-5",
+  model: :"claude-opus-5-6",
   max_tokens: 16000,
   max_iterations: 5,
   tools: [SendEmail.new],
