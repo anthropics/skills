@@ -38,6 +38,7 @@ import argparse
 import json
 import math
 import sys
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -173,6 +174,12 @@ def load_run_results(benchmark_dir: Path) -> dict:
     return results
 
 
+def _eval_weights(runs: list[dict]) -> dict:
+    """Share of the pooled mean contributed by each eval."""
+    counts = Counter(run["eval_id"] for run in runs)
+    return {eval_id: count / len(runs) for eval_id, count in counts.items()}
+
+
 def aggregate_results(results: dict) -> dict:
     """
     Aggregate run results into summary statistics.
@@ -205,6 +212,11 @@ def aggregate_results(results: dict) -> dict:
 
     # Calculate delta between the first two configs (if two exist)
     if len(configs) >= 2:
+        # Missing grades can shift the mix of easy and hard cases, even when
+        # both configs have the same total number of runs.
+        if _eval_weights(results[configs[0]]) != _eval_weights(results[configs[1]]):
+            run_summary["delta"] = {}
+            return run_summary
         primary = run_summary.get(configs[0], {})
         baseline = run_summary.get(configs[1], {})
     else:
@@ -275,6 +287,12 @@ def generate_benchmark(benchmark_dir: Path, skill_name: str = "", skill_path: st
         "notes": []  # To be filled by analyzer
     }
 
+    if not run_summary["delta"]:
+        benchmark["metadata"]["runs_per_configuration"] = None
+        benchmark["notes"].append(
+            "Delta unavailable because the configurations weight evals differently. "
+            "Check the number of graded runs per eval in each configuration."
+        )
     return benchmark
 
 
@@ -289,13 +307,15 @@ def generate_markdown(benchmark: dict) -> str:
     config_b = configs[1] if len(configs) >= 2 else "config_b"
     label_a = config_a.replace("_", " ").title()
     label_b = config_b.replace("_", " ").title()
+    repetitions = metadata["runs_per_configuration"]
+    counts = f" ({repetitions} runs each per configuration)" if repetitions is not None else ""
 
     lines = [
         f"# Skill Benchmark: {metadata['skill_name']}",
         "",
         f"**Model**: {metadata['executor_model']}",
         f"**Date**: {metadata['timestamp']}",
-        f"**Evals**: {', '.join(map(str, metadata['evals_run']))} ({metadata['runs_per_configuration']} runs each per configuration)",
+        f"**Evals**: {', '.join(map(str, metadata['evals_run']))}{counts}",
         "",
         "## Summary",
         "",
@@ -315,7 +335,8 @@ def generate_markdown(benchmark: dict) -> str:
     # Format time
     a_time = a_summary.get("time_seconds", {})
     b_time = b_summary.get("time_seconds", {})
-    lines.append(f"| Time | {a_time.get('mean', 0):.1f}s ± {a_time.get('stddev', 0):.1f}s | {b_time.get('mean', 0):.1f}s ± {b_time.get('stddev', 0):.1f}s | {delta.get('time_seconds', '—')}s |")
+    time_delta = f"{delta['time_seconds']}s" if "time_seconds" in delta else "—"
+    lines.append(f"| Time | {a_time.get('mean', 0):.1f}s ± {a_time.get('stddev', 0):.1f}s | {b_time.get('mean', 0):.1f}s ± {b_time.get('stddev', 0):.1f}s | {time_delta} |")
 
     # Format tokens
     a_tokens = a_summary.get("tokens", {})
@@ -395,6 +416,8 @@ def main():
         label = config.replace("_", " ").title()
         print(f"  {label}: {pr*100:.1f}% pass rate")
     print(f"  Delta:         {delta.get('pass_rate', '—')}")
+    for note in benchmark["notes"]:
+        print(note)
 
 
 if __name__ == "__main__":
