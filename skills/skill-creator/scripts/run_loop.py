@@ -44,6 +44,17 @@ def split_eval_set(eval_set: list[dict], holdout: float, seed: int = 42) -> tupl
     return train_set, test_set
 
 
+def _best_iteration(history: list[dict], has_test_set: bool) -> tuple[dict, str]:
+    # Find the best iteration by TEST score (or train if no test set)
+    if has_test_set:
+        best = max(history, key=lambda h: h["test_passed"] or 0)
+        best_score = f"{best['test_passed']}/{best['test_total']}"
+    else:
+        best = max(history, key=lambda h: h["train_passed"])
+        best_score = f"{best['train_passed']}/{best['train_total']}"
+    return best, best_score
+
+
 def run_loop(
     eval_set: list[dict],
     skill_path: Path,
@@ -138,10 +149,12 @@ def run_loop(
 
         # Write live report if path provided
         if live_report_path:
+            best, best_score = _best_iteration(history, bool(test_set))
             partial_output = {
                 "original_description": original_description,
-                "best_description": current_description,
-                "best_score": "in progress",
+                "best_description": best["description"],
+                "best_score": best_score,
+                "best_test_score": best_score if test_set else None,
                 "iterations_run": len(history),
                 "holdout": holdout,
                 "train_size": len(train_set),
@@ -213,13 +226,7 @@ def run_loop(
 
         current_description = new_description
 
-    # Find the best iteration by TEST score (or train if no test set)
-    if test_set:
-        best = max(history, key=lambda h: h["test_passed"] or 0)
-        best_score = f"{best['test_passed']}/{best['test_total']}"
-    else:
-        best = max(history, key=lambda h: h["train_passed"])
-        best_score = f"{best['train_passed']}/{best['train_total']}"
+    best, best_score = _best_iteration(history, bool(test_set))
 
     if verbose:
         print(f"\nExit reason: {exit_reason}", file=sys.stderr)
