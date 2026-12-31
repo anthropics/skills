@@ -324,7 +324,11 @@ The following fonts are licensed under SIL Open Font License v1.1 reproduced bel
 
 **IBM Plex Mono**, Copyright © 2017 IBM Corp., with Reserved Font Name "Plex"
 
+**IBM Plex Serif**, Copyright © 2017 IBM Corp., with Reserved Font Name "Plex"
+
 **Instrument Sans**, Copyright 2022 The Instrument Sans Project Authors ([https://github.com/Instrument/instrument-sans](https://github.com/Instrument/instrument-sans))
+
+**Instrument Serif**, Copyright 2022 The Instrument Serif Project Authors ([https://github.com/Instrument/instrument-serif](https://github.com/Instrument/instrument-serif))
 
 **Italiana**, Copyright (c) 2011, Santiago Orozco ([hi@typemade.mx](mailto:hi@typemade.mx)), with Reserved Font Name "Italiana"
 
