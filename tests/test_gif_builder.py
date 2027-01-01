@@ -22,3 +22,14 @@ class DeduplicateFramesTests(unittest.TestCase):
         builder = GIFBuilder(width=1, height=1)
         builder.add_frames([np.full((1, 1, 3), value) for value in (1.0, 1.0 + 1e-8)])
         self.assertEqual(builder.deduplicate_frames(threshold=1.0), 1)
+
+    def test_reversed_stride_frames(self):
+        builder = GIFBuilder(width=4, height=3)
+        original = np.arange(36, dtype=np.uint8).reshape(3, 4, 3)
+        flipped = original[:, ::-1, :]
+        builder.add_frames([original, flipped, flipped.copy()])
+
+        self.assertEqual(builder.deduplicate_frames(threshold=1.0), 1)
+        self.assertEqual(len(builder.frames), 2)
+        self.assertIs(builder.frames[0], original)
+        self.assertIs(builder.frames[1], flipped)
